@@ -56,7 +56,8 @@ namespace ViEditorDesktop
 
             FormClosing += MainForm_FormClosing;
             AllowDrop = true;
-            DragEnter += (s, e) => e.AllowDrop = e.Data.GetDataPresent(DataFormats.FileDrop);
+            DragEnter += (s, e) => e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop)
+                ? DragDropEffects.Copy : DragDropEffects.None;
             DragDrop += (s, e) =>
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -104,8 +105,9 @@ namespace ViEditorDesktop
 
         static void AddItem(ToolStripMenuItem parent, string text, EventHandler handler, Keys shortcut)
         {
-            var item = parent.DropDownItems.Add(text, null, handler);
+            var item = new ToolStripMenuItem(text, null, handler);
             if (shortcut != Keys.None) item.ShortcutKeys = shortcut;
+            parent.DropDownItems.Add(item);
         }
 
         void Eval(string script)
