@@ -1,0 +1,1562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>砼 · VI 编辑器</title>
+<link rel="icon" href="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23b3b0aa'/%3E%3Ctext x='16' y='23' font-size='17' text-anchor='middle' fill='%23292722' font-family='serif'%3E%E7%A0%BC%3C/text%3E%3C/svg%3E">
+<style>
+/* ============ 清水混凝土主题 ============ */
+:root{
+  --bg:#b3b0aa; --bg-deep:#a8a5a0;
+  --panel:#c9c6c0; --panel-2:#c0bdb7; --panel-3:#d3d0ca;
+  --line:#8f8c86; --line-soft:#a5a29c;
+  --ink:#292722; --ink-2:#57544d; --ink-3:#7c786f;
+  --field:#dcd9d3; --field-line:#9b988f;
+  --num:#b3742d; --bool:#5f8a4b; --str:#b05a7e; --bad:#3a3833;
+  --accent:#2e2c27;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font:13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--bg); overflow:hidden; user-select:none;
+}
+/* 混凝土噪点 + 光影 */
+body::before{content:"";position:fixed;inset:0;z-index:998;pointer-events:none;
+  background:radial-gradient(ellipse 120% 90% at 50% 20%,rgba(255,255,255,.10),rgba(0,0,0,.07) 100%);}
+body::after{content:"";position:fixed;inset:0;z-index:999;pointer-events:none;opacity:.06;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");}
+/* 对拉螺栓孔(模板痕迹) */
+.ties{position:relative}
+.ties::before,.ties::after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;z-index:5;
+  background:radial-gradient(circle at 4px 4px,#4e4b45 0 1.5px,#6c6963 1.5px 3.4px,rgba(255,255,255,.28) 3.6px 4.2px,rgba(0,0,0,.14) 4.4px,transparent 4.8px);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.35);}
+.ties::before{top:7px;right:9px}
+.ties::after{bottom:7px;right:9px}
+
+#app{display:flex;flex-direction:column;height:100%}
+/* ---------- 顶栏 ---------- */
+header#topbar{display:flex;align-items:center;gap:10px;padding:9px 16px 9px 20px;
+  background:linear-gradient(#cdcac4,#c3c0ba);border-bottom:1px solid var(--line);
+  box-shadow:inset 0 1px 0 #dedbd5,0 2px 8px rgba(0,0,0,.14);flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;margin-right:10px}
+.brand h1{font:600 17px/1.1 Georgia,"Times New Roman","STSong","SimSun",serif;letter-spacing:.34em;color:var(--ink)}
+.brand small{font:9.5px/1 "Segoe UI";letter-spacing:.3em;color:var(--ink-3);margin-top:3px}
+.sep{width:1px;height:22px;background:var(--line-soft);margin:0 3px;flex:none}
+.btn{appearance:none;border:1px solid #8b8882;border-radius:2px;padding:5px 11px;
+  font:12.5px "Segoe UI","Microsoft YaHei";color:var(--ink);
+  background:linear-gradient(#d6d3cd,#c6c3bd);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 1px 2px rgba(0,0,0,.08);cursor:pointer;white-space:nowrap}
+.btn:hover{background:linear-gradient(#dedbd5,#cdcac4)}
+.btn:active{background:#b9b6b0;box-shadow:inset 0 1px 3px rgba(0,0,0,.22)}
+.btn:disabled{opacity:.42;cursor:default;background:#c6c3bd}
+.btn.primary{background:linear-gradient(#4a4741,#35332e);color:#e8e5df;border-color:#23211d}
+.btn.primary:hover{background:linear-gradient(#54514a,#3d3b35)}
+.btn.run{padding:6px 16px;font-weight:600;letter-spacing:.08em}
+.btn.run.broken{background:linear-gradient(#6d6a63,#4a4741);border:1px dashed #d8b08a;color:#e8c9a4}
+#projName{width:170px;background:var(--field);border:1px solid var(--field-line);border-radius:2px;
+  padding:4px 9px;font:12.5px "Segoe UI","Microsoft YaHei";color:var(--ink)}
+#projName:focus{outline:1.5px solid #6a675f}
+#srcChip{font:11px ui-monospace,Consolas,monospace;color:var(--ink-2);border:1px solid var(--line-soft);
+  padding:3px 8px;border-radius:2px;background:rgba(255,255,255,.14);max-width:190px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.grow{flex:1}
+/* ---------- 主体 ---------- */
+#main{flex:1;display:flex;min-height:0}
+aside#palette{width:156px;flex:none;background:var(--panel-2);border-right:1px solid var(--line);
+  overflow-y:auto;padding:10px 8px 24px;box-shadow:inset -3px 0 6px -4px rgba(0,0,0,.15)}
+.pgroup{margin-bottom:11px}
+.pgroup h3{font:600 10px "Segoe UI","Microsoft YaHei";letter-spacing:.22em;color:var(--ink-3);
+  padding:3px 4px 5px;border-bottom:1px solid var(--line-soft);margin-bottom:6px}
+.pitem{display:flex;align-items:center;gap:8px;width:100%;padding:4px 5px;border:1px solid transparent;
+  background:none;cursor:grab;font:12px "Segoe UI","Microsoft YaHei";color:var(--ink);text-align:left;border-radius:2px}
+.pitem:hover{border-color:#8b8882;background:#cdcac4}
+.pitem:active{cursor:grabbing}
+.pitem .glyph{width:26px;height:26px;flex:none;display:grid;place-items:center;border:1px solid var(--line);
+  background:linear-gradient(#d9d6d0,#c8c5bf);font:600 12px Georgia,serif;border-radius:2px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5);color:var(--ink)}
+.pitem .glyph.dark{background:linear-gradient(#4a4741,#35332e);color:#d8d5cf;border-color:#23211d}
+.pitem .glyph.tc{color:var(--num)} .pitem .glyph.tb{color:var(--bool)} .pitem .glyph.ts{color:var(--str)}
+/* ---------- 舞台 ---------- */
+#stage{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg-deep)}
+.tabs{display:flex;align-items:center;padding:8px 14px 0;background:var(--panel-2);border-bottom:1px solid var(--line)}
+.tab{padding:6px 24px;font:12.5px "Segoe UI","Microsoft YaHei";color:var(--ink-2);cursor:pointer;position:relative;top:1px;
+  border:1px solid var(--line);border-bottom:none;border-radius:3px 3px 0 0;background:linear-gradient(#c2bfb9,#bab7b1);margin-right:-1px}
+.tab.on{background:var(--bg-deep);color:var(--ink);font-weight:600;border-bottom:1px solid var(--bg-deep)}
+.tabhint{margin-left:12px;font:11px;color:var(--ink-3);letter-spacing:.05em}
+#canvasWrap{flex:1;position:relative;min-height:0;background:var(--bg-deep)}
+svg#diagram{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#diagram text{pointer-events:none}
+#diagram g.node{cursor:move}
+#diagram [data-wire]{cursor:pointer}
+#diagram .handle{cursor:nwse-resize}
+.term{transform-box:fill-box;transform-origin:center;transition:transform .12s}
+.term:hover{stroke-width:2.4px}
+.term.compat{animation:tpulse .7s ease-in-out infinite alternate}
+@keyframes tpulse{from{transform:scale(1)}to{transform:scale(1.7)}}
+#fpView{position:absolute;inset:0;overflow:auto;padding:30px 34px 50px;display:none}
+#fpGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;max-width:980px}
+.fpw{background:var(--panel);border:1px solid var(--line);padding:13px 15px;position:relative;
+  box-shadow:inset 0 1px 0 #dfdcD6,0 1px 4px rgba(0,0,0,.10)}
+.fpw>label{display:block;font:600 11px "Segoe UI","Microsoft YaHei";letter-spacing:.12em;color:var(--ink-2);margin-bottom:9px}
+.fp input[type=number],.fp input[type=text]{width:100%;background:var(--field);border:1px solid var(--field-line);
+  border-radius:2px;padding:6px 9px;font:14px ui-monospace,Consolas,monospace;color:var(--ink)}
+.fp input:focus{outline:1.5px solid #6a675f}
+.fp-ind{background:#35332e;color:#d8d5cf;font:600 15px ui-monospace,Consolas,monospace;padding:7px 11px;
+  border:1px solid #57544d;min-height:33px;border-radius:2px;box-shadow:inset 0 2px 6px rgba(0,0,0,.5);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.led{width:36px;height:36px;border-radius:50%;border:1.5px solid #514e46;background:#494640;cursor:pointer;flex:none;
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.45)}
+.led.on{background:#7aa563;box-shadow:inset 0 1px 3px rgba(255,255,255,.35),0 0 0 3px rgba(122,165,99,.16)}
+.flash{animation:flash .55s}
+@keyframes flash{0%{box-shadow:0 0 0 4px rgba(179,116,45,.5)}100%{box-shadow:none}}
+.fp-empty{grid-column:1/-1;color:var(--ink-3);font:13px/1.9;border:1px dashed var(--line-soft);padding:26px 30px;max-width:640px}
+#zoomCtl{position:absolute;right:14px;bottom:14px;display:flex;gap:5px;align-items:center;z-index:6}
+#zoomCtl .btn{padding:3px 9px}
+#zoomPct{font:11.5px ui-monospace,Consolas,monospace;color:var(--ink-2);width:44px;text-align:center;
+  background:rgba(255,255,255,.25);border:1px solid var(--line-soft);border-radius:2px;padding:3px 0;cursor:pointer}
+/* ---------- 检查器 ---------- */
+aside#inspector{width:238px;flex:none;background:var(--panel-2);border-left:1px solid var(--line);
+  overflow-y:auto;padding:13px 13px 26px;box-shadow:inset 3px 0 6px -4px rgba(0,0,0,.15)}
+aside#inspector h4{font:600 10px "Segoe UI","Microsoft YaHei";letter-spacing:.22em;color:var(--ink-3);
+  padding:3px 2px 5px;border-bottom:1px solid var(--line-soft);margin:14px 0 9px}
+aside#inspector h4:first-child{margin-top:0}
+.fld{margin-bottom:9px}
+.fld>label{display:block;font:11px;color:var(--ink-2);margin-bottom:4px;letter-spacing:.06em}
+.fld input[type=text],.fld input[type=number],.fld textarea{width:100%;background:var(--field);
+  border:1px solid var(--field-line);border-radius:2px;padding:5px 8px;font:12.5px "Segoe UI","Microsoft YaHei";color:var(--ink)}
+.fld textarea{resize:vertical;min-height:96px;font:12px/1.6}
+.fld input:focus,.fld textarea:focus{outline:1.5px solid #6a675f}
+.kv{display:flex;justify-content:space-between;font:11.5px;color:var(--ink-2);padding:2.5px 2px}
+.kv b{color:var(--ink);font-weight:600}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:2px;padding:1px 7px;font:10.5px ui-monospace,Consolas;
+  margin:0 4px 4px 0;background:rgba(255,255,255,.18);color:var(--ink-2)}
+.hintlist{font:11.5px/1.85;color:var(--ink-2)}
+.hintlist em{font-style:normal;color:var(--ink);background:rgba(255,255,255,.28);padding:0 4px;border-radius:2px;border:1px solid var(--line-soft)}
+.btnrow{display:flex;gap:8px;margin-top:10px}
+.btnrow .btn{flex:1;text-align:center}
+/* ---------- 状态栏 ---------- */
+footer#status{display:flex;align-items:center;gap:16px;padding:5px 15px;background:#292722;color:#b3b0aa;
+  font:11.5px "Segoe UI","Microsoft YaHei";letter-spacing:.04em;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+#statusErr{cursor:pointer;color:#cfa163}
+#statusErr.ok{color:#9fb08d}
+#statusErr:hover{text-decoration:underline}
+#statusZoom,#statusXY{font:11px ui-monospace,Consolas,monospace;color:#8f8c86}
+#statusDirty{color:#cfa163;font-size:10px;opacity:0;transition:opacity .2s}
+#statusDirty.on{opacity:1}#statusDirty.on::after{content:" 未保存"}
+/* ---------- 弹层 ---------- */
+#modalWrap{position:fixed;inset:0;background:rgba(30,29,26,.46);display:none;place-items:center;z-index:100}
+.modal{width:min(660px,93vw);max-height:85vh;overflow:auto;background:var(--panel);border:1px solid #7c7973;
+  box-shadow:0 20px 60px rgba(0,0,0,.4),inset 0 1px 0 #e2dfd9}
+.modal>header{padding:13px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;
+  background:linear-gradient(#d0cdc7,#c6c3bd)}
+.modal h2{font:600 14.5px Georgia,"STSong","SimSun",serif;letter-spacing:.24em;color:var(--ink)}
+.modal .mbody{padding:16px 20px 18px;font-size:12.8px;line-height:1.75}
+.modal .mfoot{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end}
+.mtable{width:100%;border-collapse:collapse;font:11.5px ui-monospace,Consolas,monospace;margin:8px 0}
+.mtable th,.mtable td{border:1px solid var(--line-soft);padding:3px 8px;text-align:left;color:var(--ink-2)}
+.mtable th{background:rgba(255,255,255,.22);font-family:"Segoe UI","Microsoft YaHei";font-size:11px;letter-spacing:.08em}
+.errrow{display:block;width:100%;text-align:left;background:none;border:none;border-bottom:1px dashed var(--line-soft);
+  padding:7px 6px;font:12px "Segoe UI","Microsoft YaHei";color:#6e3a2a;cursor:pointer}
+.errrow:hover{background:rgba(0,0,0,.05)}
+.errrow.warn{color:var(--ink-2)}
+#toasts{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:#35332e;color:#ddd9d2;border:1px solid #514e46;padding:7px 18px;border-radius:2px;font:12.5px;
+  box-shadow:0 4px 14px rgba(0,0,0,.3);animation:tin .18s ease-out}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+.ghost{position:fixed;z-index:150;pointer-events:none;background:var(--panel);border:1px solid var(--line);
+  padding:4px 10px;font:12px;box-shadow:0 6px 16px rgba(0,0,0,.25);border-radius:2px}
+.xlist{max-height:168px;overflow:auto;border:1px solid var(--line-soft);background:rgba(255,255,255,.25);margin:5px 0 10px}
+.xlist div{padding:2.5px 10px;font:11.5px ui-monospace,Consolas,monospace;color:var(--ink-2);border-bottom:1px dashed var(--line-soft);word-break:break-all}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#96938d;border:2px solid var(--panel-2);border-radius:5px}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar" class="ties">
+    <div class="brand"><h1>砼 · VI 编辑器</h1><small>FAIR-FACED CONCRETE · VI STUDIO</small></div>
+    <div class="sep"></div>
+    <button class="btn" id="btnNew" title="清空并新建工程">新建</button>
+    <button class="btn" id="btnOpen" title="导入 .vi(读取元数据)或 .vidoc.json 工程">打开…</button>
+    <button class="btn" id="btnSave" title="导出可再编辑的工程 JSON(Ctrl+S)">保存工程</button>
+    <div class="sep"></div>
+    <button class="btn" id="btnUndo" title="撤销 (Ctrl+Z)">撤销</button>
+    <button class="btn" id="btnRedo" title="重做 (Ctrl+Y)">重做</button>
+    <div class="sep"></div>
+    <button class="btn" id="btnSvg" title="导出带图签的框图 SVG">导出 SVG</button>
+    <button class="btn" id="btnPng" title="导出 PNG 图片">导出 PNG</button>
+    <div class="sep"></div>
+    <button class="btn primary run" id="btnRun" title="数据流求值:把结果写到指示器">▶ 运行</button>
+    <div class="grow"></div>
+    <input id="projName" value="未命名工程" title="工程名称(随 JSON 一起保存)">
+    <span id="srcChip" title="工程来源">new</span>
+    <div class="sep"></div>
+    <button class="btn" id="btnDemo" title="载入演示工程">示例</button>
+    <button class="btn" id="btnHelp" title="使用说明与格式说明">帮助</button>
+  </header>
+
+  <div id="main">
+    <aside id="palette" class="ties"></aside>
+
+    <section id="stage">
+      <div class="tabs">
+        <div class="tab on" data-tab="diagram">程序框图</div>
+        <div class="tab" data-tab="panel">前面板</div>
+        <span class="tabhint" id="tabHint">拖动端子连线 · 滚轮缩放 · 空格拖动平移</span>
+      </div>
+      <div id="canvasWrap">
+        <svg id="diagram" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+              <circle cx="8" cy="8" r="0.9" fill="#9d9a94"/>
+            </pattern>
+            <filter id="nshadow" x="-20%" y="-20%" width="140%" height="160%">
+              <feDropShadow dx="0" dy="1.5" stdDeviation="1.3" flood-color="#3a3833" flood-opacity="0.22"/>
+            </filter>
+          </defs>
+          <rect id="gridRect" x="0" y="0" width="100%" height="100%" fill="url(#grid)"/>
+          <g id="gRoot">
+            <g id="gUnder"></g><g id="gWires"></g><g id="gNodes"></g><g id="gTemp"></g>
+          </g>
+        </svg>
+        <div id="fpView"><div id="fpGrid"></div></div>
+        <div id="zoomCtl">
+          <button class="btn" id="zOut" title="缩小">−</button>
+          <div id="zoomPct" title="点击复位 100%">100%</div>
+          <button class="btn" id="zIn" title="放大">+</button>
+          <button class="btn" id="zFit" title="适配全部内容">适配</button>
+        </div>
+      </div>
+    </section>
+
+    <aside id="inspector" class="ties"></aside>
+  </div>
+
+  <footer id="status">
+    <span id="statusHint">就绪</span>
+    <span id="statusDirty" title="有未保存的改动"></span>
+    <span class="grow" style="flex:1"></span>
+    <span id="statusErr" class="ok">✓ 检查通过</span>
+    <span id="statusZoom">100%</span>
+    <span id="statusXY">x 0, y 0</span>
+  </footer>
+</div>
+
+<div id="modalWrap"><div class="modal ties"><header><h2 id="mTitle"></h2></header>
+  <div class="mbody" id="mBody"></div><div class="mfoot" id="mFoot"></div></div></div>
+<div id="toasts"></div>
+<input type="file" id="fileInput" hidden accept=".vi,.json,.ctl,.llb,.vit,.vidoc.json">
+
+<script>
+/* pako 2.1.0 (MIT AND Zlib) https://github.com/nodeca/pako —— 内联用于解压 VI 区块 */
+/*! pako 2.1.0 https://github.com/nodeca/pako @license (MIT AND Zlib) */
+!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"function"==typeof define&&define.amd?define(["exports"],e):e((t="undefined"!=typeof globalThis?globalThis:t||self).pako={})}(this,(function(t){"use strict";function e(t){let e=t.length;for(;--e>=0;)t[e]=0}const a=256,i=286,n=30,s=15,r=new Uint8Array([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0]),o=new Uint8Array([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]),l=new Uint8Array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7]),h=new Uint8Array([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),d=new Array(576);e(d);const _=new Array(60);e(_);const f=new Array(512);e(f);const c=new Array(256);e(c);const u=new Array(29);e(u);const w=new Array(n);function m(t,e,a,i,n){this.static_tree=t,this.extra_bits=e,this.extra_base=a,this.elems=i,this.max_length=n,this.has_stree=t&&t.length}let b,g,p;function k(t,e){this.dyn_tree=t,this.max_code=0,this.stat_desc=e}e(w);const v=t=>t<256?f[t]:f[256+(t>>>7)],y=(t,e)=>{t.pending_buf[t.pending++]=255&e,t.pending_buf[t.pending++]=e>>>8&255},x=(t,e,a)=>{t.bi_valid>16-a?(t.bi_buf|=e<<t.bi_valid&65535,y(t,t.bi_buf),t.bi_buf=e>>16-t.bi_valid,t.bi_valid+=a-16):(t.bi_buf|=e<<t.bi_valid&65535,t.bi_valid+=a)},z=(t,e,a)=>{x(t,a[2*e],a[2*e+1])},A=(t,e)=>{let a=0;do{a|=1&t,t>>>=1,a<<=1}while(--e>0);return a>>>1},E=(t,e,a)=>{const i=new Array(16);let n,r,o=0;for(n=1;n<=s;n++)o=o+a[n-1]<<1,i[n]=o;for(r=0;r<=e;r++){let e=t[2*r+1];0!==e&&(t[2*r]=A(i[e]++,e))}},R=t=>{let e;for(e=0;e<i;e++)t.dyn_ltree[2*e]=0;for(e=0;e<n;e++)t.dyn_dtree[2*e]=0;for(e=0;e<19;e++)t.bl_tree[2*e]=0;t.dyn_ltree[512]=1,t.opt_len=t.static_len=0,t.sym_next=t.matches=0},Z=t=>{t.bi_valid>8?y(t,t.bi_buf):t.bi_valid>0&&(t.pending_buf[t.pending++]=t.bi_buf),t.bi_buf=0,t.bi_valid=0},U=(t,e,a,i)=>{const n=2*e,s=2*a;return t[n]<t[s]||t[n]===t[s]&&i[e]<=i[a]},S=(t,e,a)=>{const i=t.heap[a];let n=a<<1;for(;n<=t.heap_len&&(n<t.heap_len&&U(e,t.heap[n+1],t.heap[n],t.depth)&&n++,!U(e,i,t.heap[n],t.depth));)t.heap[a]=t.heap[n],a=n,n<<=1;t.heap[a]=i},D=(t,e,i)=>{let n,s,l,h,d=0;if(0!==t.sym_next)do{n=255&t.pending_buf[t.sym_buf+d++],n+=(255&t.pending_buf[t.sym_buf+d++])<<8,s=t.pending_buf[t.sym_buf+d++],0===n?z(t,s,e):(l=c[s],z(t,l+a+1,e),h=r[l],0!==h&&(s-=u[l],x(t,s,h)),n--,l=v(n),z(t,l,i),h=o[l],0!==h&&(n-=w[l],x(t,n,h)))}while(d<t.sym_next);z(t,256,e)},T=(t,e)=>{const a=e.dyn_tree,i=e.stat_desc.static_tree,n=e.stat_desc.has_stree,r=e.stat_desc.elems;let o,l,h,d=-1;for(t.heap_len=0,t.heap_max=573,o=0;o<r;o++)0!==a[2*o]?(t.heap[++t.heap_len]=d=o,t.depth[o]=0):a[2*o+1]=0;for(;t.heap_len<2;)h=t.heap[++t.heap_len]=d<2?++d:0,a[2*h]=1,t.depth[h]=0,t.opt_len--,n&&(t.static_len-=i[2*h+1]);for(e.max_code=d,o=t.heap_len>>1;o>=1;o--)S(t,a,o);h=r;do{o=t.heap[1],t.heap[1]=t.heap[t.heap_len--],S(t,a,1),l=t.heap[1],t.heap[--t.heap_max]=o,t.heap[--t.heap_max]=l,a[2*h]=a[2*o]+a[2*l],t.depth[h]=(t.depth[o]>=t.depth[l]?t.depth[o]:t.depth[l])+1,a[2*o+1]=a[2*l+1]=h,t.heap[1]=h++,S(t,a,1)}while(t.heap_len>=2);t.heap[--t.heap_max]=t.heap[1],((t,e)=>{const a=e.dyn_tree,i=e.max_code,n=e.stat_desc.static_tree,r=e.stat_desc.has_stree,o=e.stat_desc.extra_bits,l=e.stat_desc.extra_base,h=e.stat_desc.max_length;let d,_,f,c,u,w,m=0;for(c=0;c<=s;c++)t.bl_count[c]=0;for(a[2*t.heap[t.heap_max]+1]=0,d=t.heap_max+1;d<573;d++)_=t.heap[d],c=a[2*a[2*_+1]+1]+1,c>h&&(c=h,m++),a[2*_+1]=c,_>i||(t.bl_count[c]++,u=0,_>=l&&(u=o[_-l]),w=a[2*_],t.opt_len+=w*(c+u),r&&(t.static_len+=w*(n[2*_+1]+u)));if(0!==m){do{for(c=h-1;0===t.bl_count[c];)c--;t.bl_count[c]--,t.bl_count[c+1]+=2,t.bl_count[h]--,m-=2}while(m>0);for(c=h;0!==c;c--)for(_=t.bl_count[c];0!==_;)f=t.heap[--d],f>i||(a[2*f+1]!==c&&(t.opt_len+=(c-a[2*f+1])*a[2*f],a[2*f+1]=c),_--)}})(t,e),E(a,d,t.bl_count)},O=(t,e,a)=>{let i,n,s=-1,r=e[1],o=0,l=7,h=4;for(0===r&&(l=138,h=3),e[2*(a+1)+1]=65535,i=0;i<=a;i++)n=r,r=e[2*(i+1)+1],++o<l&&n===r||(o<h?t.bl_tree[2*n]+=o:0!==n?(n!==s&&t.bl_tree[2*n]++,t.bl_tree[32]++):o<=10?t.bl_tree[34]++:t.bl_tree[36]++,o=0,s=n,0===r?(l=138,h=3):n===r?(l=6,h=3):(l=7,h=4))},I=(t,e,a)=>{let i,n,s=-1,r=e[1],o=0,l=7,h=4;for(0===r&&(l=138,h=3),i=0;i<=a;i++)if(n=r,r=e[2*(i+1)+1],!(++o<l&&n===r)){if(o<h)do{z(t,n,t.bl_tree)}while(0!=--o);else 0!==n?(n!==s&&(z(t,n,t.bl_tree),o--),z(t,16,t.bl_tree),x(t,o-3,2)):o<=10?(z(t,17,t.bl_tree),x(t,o-3,3)):(z(t,18,t.bl_tree),x(t,o-11,7));o=0,s=n,0===r?(l=138,h=3):n===r?(l=6,h=3):(l=7,h=4)}};let F=!1;const L=(t,e,a,i)=>{x(t,0+(i?1:0),3),Z(t),y(t,a),y(t,~a),a&&t.pending_buf.set(t.window.subarray(e,e+a),t.pending),t.pending+=a};var N=(t,e,i,n)=>{let s,r,o=0;t.level>0?(2===t.strm.data_type&&(t.strm.data_type=(t=>{let e,i=4093624447;for(e=0;e<=31;e++,i>>>=1)if(1&i&&0!==t.dyn_ltree[2*e])return 0;if(0!==t.dyn_ltree[18]||0!==t.dyn_ltree[20]||0!==t.dyn_ltree[26])return 1;for(e=32;e<a;e++)if(0!==t.dyn_ltree[2*e])return 1;return 0})(t)),T(t,t.l_desc),T(t,t.d_desc),o=(t=>{let e;for(O(t,t.dyn_ltree,t.l_desc.max_code),O(t,t.dyn_dtree,t.d_desc.max_code),T(t,t.bl_desc),e=18;e>=3&&0===t.bl_tree[2*h[e]+1];e--);return t.opt_len+=3*(e+1)+5+5+4,e})(t),s=t.opt_len+3+7>>>3,r=t.static_len+3+7>>>3,r<=s&&(s=r)):s=r=i+5,i+4<=s&&-1!==e?L(t,e,i,n):4===t.strategy||r===s?(x(t,2+(n?1:0),3),D(t,d,_)):(x(t,4+(n?1:0),3),((t,e,a,i)=>{let n;for(x(t,e-257,5),x(t,a-1,5),x(t,i-4,4),n=0;n<i;n++)x(t,t.bl_tree[2*h[n]+1],3);I(t,t.dyn_ltree,e-1),I(t,t.dyn_dtree,a-1)})(t,t.l_desc.max_code+1,t.d_desc.max_code+1,o+1),D(t,t.dyn_ltree,t.dyn_dtree)),R(t),n&&Z(t)},B={_tr_init:t=>{F||((()=>{let t,e,a,h,k;const v=new Array(16);for(a=0,h=0;h<28;h++)for(u[h]=a,t=0;t<1<<r[h];t++)c[a++]=h;for(c[a-1]=h,k=0,h=0;h<16;h++)for(w[h]=k,t=0;t<1<<o[h];t++)f[k++]=h;for(k>>=7;h<n;h++)for(w[h]=k<<7,t=0;t<1<<o[h]-7;t++)f[256+k++]=h;for(e=0;e<=s;e++)v[e]=0;for(t=0;t<=143;)d[2*t+1]=8,t++,v[8]++;for(;t<=255;)d[2*t+1]=9,t++,v[9]++;for(;t<=279;)d[2*t+1]=7,t++,v[7]++;for(;t<=287;)d[2*t+1]=8,t++,v[8]++;for(E(d,287,v),t=0;t<n;t++)_[2*t+1]=5,_[2*t]=A(t,5);b=new m(d,r,257,i,s),g=new m(_,o,0,n,s),p=new m(new Array(0),l,0,19,7)})(),F=!0),t.l_desc=new k(t.dyn_ltree,b),t.d_desc=new k(t.dyn_dtree,g),t.bl_desc=new k(t.bl_tree,p),t.bi_buf=0,t.bi_valid=0,R(t)},_tr_stored_block:L,_tr_flush_block:N,_tr_tally:(t,e,i)=>(t.pending_buf[t.sym_buf+t.sym_next++]=e,t.pending_buf[t.sym_buf+t.sym_next++]=e>>8,t.pending_buf[t.sym_buf+t.sym_next++]=i,0===e?t.dyn_ltree[2*i]++:(t.matches++,e--,t.dyn_ltree[2*(c[i]+a+1)]++,t.dyn_dtree[2*v(e)]++),t.sym_next===t.sym_end),_tr_align:t=>{x(t,2,3),z(t,256,d),(t=>{16===t.bi_valid?(y(t,t.bi_buf),t.bi_buf=0,t.bi_valid=0):t.bi_valid>=8&&(t.pending_buf[t.pending++]=255&t.bi_buf,t.bi_buf>>=8,t.bi_valid-=8)})(t)}};var C=(t,e,a,i)=>{let n=65535&t|0,s=t>>>16&65535|0,r=0;for(;0!==a;){r=a>2e3?2e3:a,a-=r;do{n=n+e[i++]|0,s=s+n|0}while(--r);n%=65521,s%=65521}return n|s<<16|0};const M=new Uint32Array((()=>{let t,e=[];for(var a=0;a<256;a++){t=a;for(var i=0;i<8;i++)t=1&t?3988292384^t>>>1:t>>>1;e[a]=t}return e})());var H=(t,e,a,i)=>{const n=M,s=i+a;t^=-1;for(let a=i;a<s;a++)t=t>>>8^n[255&(t^e[a])];return-1^t},j={2:"need dictionary",1:"stream end",0:"","-1":"file error","-2":"stream error","-3":"data error","-4":"insufficient memory","-5":"buffer error","-6":"incompatible version"},K={Z_NO_FLUSH:0,Z_PARTIAL_FLUSH:1,Z_SYNC_FLUSH:2,Z_FULL_FLUSH:3,Z_FINISH:4,Z_BLOCK:5,Z_TREES:6,Z_OK:0,Z_STREAM_END:1,Z_NEED_DICT:2,Z_ERRNO:-1,Z_STREAM_ERROR:-2,Z_DATA_ERROR:-3,Z_MEM_ERROR:-4,Z_BUF_ERROR:-5,Z_NO_COMPRESSION:0,Z_BEST_SPEED:1,Z_BEST_COMPRESSION:9,Z_DEFAULT_COMPRESSION:-1,Z_FILTERED:1,Z_HUFFMAN_ONLY:2,Z_RLE:3,Z_FIXED:4,Z_DEFAULT_STRATEGY:0,Z_BINARY:0,Z_TEXT:1,Z_UNKNOWN:2,Z_DEFLATED:8};const{_tr_init:P,_tr_stored_block:Y,_tr_flush_block:G,_tr_tally:X,_tr_align:W}=B,{Z_NO_FLUSH:q,Z_PARTIAL_FLUSH:J,Z_FULL_FLUSH:Q,Z_FINISH:V,Z_BLOCK:$,Z_OK:tt,Z_STREAM_END:et,Z_STREAM_ERROR:at,Z_DATA_ERROR:it,Z_BUF_ERROR:nt,Z_DEFAULT_COMPRESSION:st,Z_FILTERED:rt,Z_HUFFMAN_ONLY:ot,Z_RLE:lt,Z_FIXED:ht,Z_DEFAULT_STRATEGY:dt,Z_UNKNOWN:_t,Z_DEFLATED:ft}=K,ct=258,ut=262,wt=42,mt=113,bt=666,gt=(t,e)=>(t.msg=j[e],e),pt=t=>2*t-(t>4?9:0),kt=t=>{let e=t.length;for(;--e>=0;)t[e]=0},vt=t=>{let e,a,i,n=t.w_size;e=t.hash_size,i=e;do{a=t.head[--i],t.head[i]=a>=n?a-n:0}while(--e);e=n,i=e;do{a=t.prev[--i],t.prev[i]=a>=n?a-n:0}while(--e)};let yt=(t,e,a)=>(e<<t.hash_shift^a)&t.hash_mask;const xt=t=>{const e=t.state;let a=e.pending;a>t.avail_out&&(a=t.avail_out),0!==a&&(t.output.set(e.pending_buf.subarray(e.pending_out,e.pending_out+a),t.next_out),t.next_out+=a,e.pending_out+=a,t.total_out+=a,t.avail_out-=a,e.pending-=a,0===e.pending&&(e.pending_out=0))},zt=(t,e)=>{G(t,t.block_start>=0?t.block_start:-1,t.strstart-t.block_start,e),t.block_start=t.strstart,xt(t.strm)},At=(t,e)=>{t.pending_buf[t.pending++]=e},Et=(t,e)=>{t.pending_buf[t.pending++]=e>>>8&255,t.pending_buf[t.pending++]=255&e},Rt=(t,e,a,i)=>{let n=t.avail_in;return n>i&&(n=i),0===n?0:(t.avail_in-=n,e.set(t.input.subarray(t.next_in,t.next_in+n),a),1===t.state.wrap?t.adler=C(t.adler,e,n,a):2===t.state.wrap&&(t.adler=H(t.adler,e,n,a)),t.next_in+=n,t.total_in+=n,n)},Zt=(t,e)=>{let a,i,n=t.max_chain_length,s=t.strstart,r=t.prev_length,o=t.nice_match;const l=t.strstart>t.w_size-ut?t.strstart-(t.w_size-ut):0,h=t.window,d=t.w_mask,_=t.prev,f=t.strstart+ct;let c=h[s+r-1],u=h[s+r];t.prev_length>=t.good_match&&(n>>=2),o>t.lookahead&&(o=t.lookahead);do{if(a=e,h[a+r]===u&&h[a+r-1]===c&&h[a]===h[s]&&h[++a]===h[s+1]){s+=2,a++;do{}while(h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&h[++s]===h[++a]&&s<f);if(i=ct-(f-s),s=f-ct,i>r){if(t.match_start=e,r=i,i>=o)break;c=h[s+r-1],u=h[s+r]}}}while((e=_[e&d])>l&&0!=--n);return r<=t.lookahead?r:t.lookahead},Ut=t=>{const e=t.w_size;let a,i,n;do{if(i=t.window_size-t.lookahead-t.strstart,t.strstart>=e+(e-ut)&&(t.window.set(t.window.subarray(e,e+e-i),0),t.match_start-=e,t.strstart-=e,t.block_start-=e,t.insert>t.strstart&&(t.insert=t.strstart),vt(t),i+=e),0===t.strm.avail_in)break;if(a=Rt(t.strm,t.window,t.strstart+t.lookahead,i),t.lookahead+=a,t.lookahead+t.insert>=3)for(n=t.strstart-t.insert,t.ins_h=t.window[n],t.ins_h=yt(t,t.ins_h,t.window[n+1]);t.insert&&(t.ins_h=yt(t,t.ins_h,t.window[n+3-1]),t.prev[n&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=n,n++,t.insert--,!(t.lookahead+t.insert<3)););}while(t.lookahead<ut&&0!==t.strm.avail_in)},St=(t,e)=>{let a,i,n,s=t.pending_buf_size-5>t.w_size?t.w_size:t.pending_buf_size-5,r=0,o=t.strm.avail_in;do{if(a=65535,n=t.bi_valid+42>>3,t.strm.avail_out<n)break;if(n=t.strm.avail_out-n,i=t.strstart-t.block_start,a>i+t.strm.avail_in&&(a=i+t.strm.avail_in),a>n&&(a=n),a<s&&(0===a&&e!==V||e===q||a!==i+t.strm.avail_in))break;r=e===V&&a===i+t.strm.avail_in?1:0,Y(t,0,0,r),t.pending_buf[t.pending-4]=a,t.pending_buf[t.pending-3]=a>>8,t.pending_buf[t.pending-2]=~a,t.pending_buf[t.pending-1]=~a>>8,xt(t.strm),i&&(i>a&&(i=a),t.strm.output.set(t.window.subarray(t.block_start,t.block_start+i),t.strm.next_out),t.strm.next_out+=i,t.strm.avail_out-=i,t.strm.total_out+=i,t.block_start+=i,a-=i),a&&(Rt(t.strm,t.strm.output,t.strm.next_out,a),t.strm.next_out+=a,t.strm.avail_out-=a,t.strm.total_out+=a)}while(0===r);return o-=t.strm.avail_in,o&&(o>=t.w_size?(t.matches=2,t.window.set(t.strm.input.subarray(t.strm.next_in-t.w_size,t.strm.next_in),0),t.strstart=t.w_size,t.insert=t.strstart):(t.window_size-t.strstart<=o&&(t.strstart-=t.w_size,t.window.set(t.window.subarray(t.w_size,t.w_size+t.strstart),0),t.matches<2&&t.matches++,t.insert>t.strstart&&(t.insert=t.strstart)),t.window.set(t.strm.input.subarray(t.strm.next_in-o,t.strm.next_in),t.strstart),t.strstart+=o,t.insert+=o>t.w_size-t.insert?t.w_size-t.insert:o),t.block_start=t.strstart),t.high_water<t.strstart&&(t.high_water=t.strstart),r?4:e!==q&&e!==V&&0===t.strm.avail_in&&t.strstart===t.block_start?2:(n=t.window_size-t.strstart,t.strm.avail_in>n&&t.block_start>=t.w_size&&(t.block_start-=t.w_size,t.strstart-=t.w_size,t.window.set(t.window.subarray(t.w_size,t.w_size+t.strstart),0),t.matches<2&&t.matches++,n+=t.w_size,t.insert>t.strstart&&(t.insert=t.strstart)),n>t.strm.avail_in&&(n=t.strm.avail_in),n&&(Rt(t.strm,t.window,t.strstart,n),t.strstart+=n,t.insert+=n>t.w_size-t.insert?t.w_size-t.insert:n),t.high_water<t.strstart&&(t.high_water=t.strstart),n=t.bi_valid+42>>3,n=t.pending_buf_size-n>65535?65535:t.pending_buf_size-n,s=n>t.w_size?t.w_size:n,i=t.strstart-t.block_start,(i>=s||(i||e===V)&&e!==q&&0===t.strm.avail_in&&i<=n)&&(a=i>n?n:i,r=e===V&&0===t.strm.avail_in&&a===i?1:0,Y(t,t.block_start,a,r),t.block_start+=a,xt(t.strm)),r?3:1)},Dt=(t,e)=>{let a,i;for(;;){if(t.lookahead<ut){if(Ut(t),t.lookahead<ut&&e===q)return 1;if(0===t.lookahead)break}if(a=0,t.lookahead>=3&&(t.ins_h=yt(t,t.ins_h,t.window[t.strstart+3-1]),a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart),0!==a&&t.strstart-a<=t.w_size-ut&&(t.match_length=Zt(t,a)),t.match_length>=3)if(i=X(t,t.strstart-t.match_start,t.match_length-3),t.lookahead-=t.match_length,t.match_length<=t.max_lazy_match&&t.lookahead>=3){t.match_length--;do{t.strstart++,t.ins_h=yt(t,t.ins_h,t.window[t.strstart+3-1]),a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart}while(0!=--t.match_length);t.strstart++}else t.strstart+=t.match_length,t.match_length=0,t.ins_h=t.window[t.strstart],t.ins_h=yt(t,t.ins_h,t.window[t.strstart+1]);else i=X(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++;if(i&&(zt(t,!1),0===t.strm.avail_out))return 1}return t.insert=t.strstart<2?t.strstart:2,e===V?(zt(t,!0),0===t.strm.avail_out?3:4):t.sym_next&&(zt(t,!1),0===t.strm.avail_out)?1:2},Tt=(t,e)=>{let a,i,n;for(;;){if(t.lookahead<ut){if(Ut(t),t.lookahead<ut&&e===q)return 1;if(0===t.lookahead)break}if(a=0,t.lookahead>=3&&(t.ins_h=yt(t,t.ins_h,t.window[t.strstart+3-1]),a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart),t.prev_length=t.match_length,t.prev_match=t.match_start,t.match_length=2,0!==a&&t.prev_length<t.max_lazy_match&&t.strstart-a<=t.w_size-ut&&(t.match_length=Zt(t,a),t.match_length<=5&&(t.strategy===rt||3===t.match_length&&t.strstart-t.match_start>4096)&&(t.match_length=2)),t.prev_length>=3&&t.match_length<=t.prev_length){n=t.strstart+t.lookahead-3,i=X(t,t.strstart-1-t.prev_match,t.prev_length-3),t.lookahead-=t.prev_length-1,t.prev_length-=2;do{++t.strstart<=n&&(t.ins_h=yt(t,t.ins_h,t.window[t.strstart+3-1]),a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart)}while(0!=--t.prev_length);if(t.match_available=0,t.match_length=2,t.strstart++,i&&(zt(t,!1),0===t.strm.avail_out))return 1}else if(t.match_available){if(i=X(t,0,t.window[t.strstart-1]),i&&zt(t,!1),t.strstart++,t.lookahead--,0===t.strm.avail_out)return 1}else t.match_available=1,t.strstart++,t.lookahead--}return t.match_available&&(i=X(t,0,t.window[t.strstart-1]),t.match_available=0),t.insert=t.strstart<2?t.strstart:2,e===V?(zt(t,!0),0===t.strm.avail_out?3:4):t.sym_next&&(zt(t,!1),0===t.strm.avail_out)?1:2};function Ot(t,e,a,i,n){this.good_length=t,this.max_lazy=e,this.nice_length=a,this.max_chain=i,this.func=n}const It=[new Ot(0,0,0,0,St),new Ot(4,4,8,4,Dt),new Ot(4,5,16,8,Dt),new Ot(4,6,32,32,Dt),new Ot(4,4,16,16,Tt),new Ot(8,16,32,32,Tt),new Ot(8,16,128,128,Tt),new Ot(8,32,128,256,Tt),new Ot(32,128,258,1024,Tt),new Ot(32,258,258,4096,Tt)];function Ft(){this.strm=null,this.status=0,this.pending_buf=null,this.pending_buf_size=0,this.pending_out=0,this.pending=0,this.wrap=0,this.gzhead=null,this.gzindex=0,this.method=ft,this.last_flush=-1,this.w_size=0,this.w_bits=0,this.w_mask=0,this.window=null,this.window_size=0,this.prev=null,this.head=null,this.ins_h=0,this.hash_size=0,this.hash_bits=0,this.hash_mask=0,this.hash_shift=0,this.block_start=0,this.match_length=0,this.prev_match=0,this.match_available=0,this.strstart=0,this.match_start=0,this.lookahead=0,this.prev_length=0,this.max_chain_length=0,this.max_lazy_match=0,this.level=0,this.strategy=0,this.good_match=0,this.nice_match=0,this.dyn_ltree=new Uint16Array(1146),this.dyn_dtree=new Uint16Array(122),this.bl_tree=new Uint16Array(78),kt(this.dyn_ltree),kt(this.dyn_dtree),kt(this.bl_tree),this.l_desc=null,this.d_desc=null,this.bl_desc=null,this.bl_count=new Uint16Array(16),this.heap=new Uint16Array(573),kt(this.heap),this.heap_len=0,this.heap_max=0,this.depth=new Uint16Array(573),kt(this.depth),this.sym_buf=0,this.lit_bufsize=0,this.sym_next=0,this.sym_end=0,this.opt_len=0,this.static_len=0,this.matches=0,this.insert=0,this.bi_buf=0,this.bi_valid=0}const Lt=t=>{if(!t)return 1;const e=t.state;return!e||e.strm!==t||e.status!==wt&&57!==e.status&&69!==e.status&&73!==e.status&&91!==e.status&&103!==e.status&&e.status!==mt&&e.status!==bt?1:0},Nt=t=>{if(Lt(t))return gt(t,at);t.total_in=t.total_out=0,t.data_type=_t;const e=t.state;return e.pending=0,e.pending_out=0,e.wrap<0&&(e.wrap=-e.wrap),e.status=2===e.wrap?57:e.wrap?wt:mt,t.adler=2===e.wrap?0:1,e.last_flush=-2,P(e),tt},Bt=t=>{const e=Nt(t);var a;return e===tt&&((a=t.state).window_size=2*a.w_size,kt(a.head),a.max_lazy_match=It[a.level].max_lazy,a.good_match=It[a.level].good_length,a.nice_match=It[a.level].nice_length,a.max_chain_length=It[a.level].max_chain,a.strstart=0,a.block_start=0,a.lookahead=0,a.insert=0,a.match_length=a.prev_length=2,a.match_available=0,a.ins_h=0),e},Ct=(t,e,a,i,n,s)=>{if(!t)return at;let r=1;if(e===st&&(e=6),i<0?(r=0,i=-i):i>15&&(r=2,i-=16),n<1||n>9||a!==ft||i<8||i>15||e<0||e>9||s<0||s>ht||8===i&&1!==r)return gt(t,at);8===i&&(i=9);const o=new Ft;return t.state=o,o.strm=t,o.status=wt,o.wrap=r,o.gzhead=null,o.w_bits=i,o.w_size=1<<o.w_bits,o.w_mask=o.w_size-1,o.hash_bits=n+7,o.hash_size=1<<o.hash_bits,o.hash_mask=o.hash_size-1,o.hash_shift=~~((o.hash_bits+3-1)/3),o.window=new Uint8Array(2*o.w_size),o.head=new Uint16Array(o.hash_size),o.prev=new Uint16Array(o.w_size),o.lit_bufsize=1<<n+6,o.pending_buf_size=4*o.lit_bufsize,o.pending_buf=new Uint8Array(o.pending_buf_size),o.sym_buf=o.lit_bufsize,o.sym_end=3*(o.lit_bufsize-1),o.level=e,o.strategy=s,o.method=a,Bt(t)};var Mt={deflateInit:(t,e)=>Ct(t,e,ft,15,8,dt),deflateInit2:Ct,deflateReset:Bt,deflateResetKeep:Nt,deflateSetHeader:(t,e)=>Lt(t)||2!==t.state.wrap?at:(t.state.gzhead=e,tt),deflate:(t,e)=>{if(Lt(t)||e>$||e<0)return t?gt(t,at):at;const a=t.state;if(!t.output||0!==t.avail_in&&!t.input||a.status===bt&&e!==V)return gt(t,0===t.avail_out?nt:at);const i=a.last_flush;if(a.last_flush=e,0!==a.pending){if(xt(t),0===t.avail_out)return a.last_flush=-1,tt}else if(0===t.avail_in&&pt(e)<=pt(i)&&e!==V)return gt(t,nt);if(a.status===bt&&0!==t.avail_in)return gt(t,nt);if(a.status===wt&&0===a.wrap&&(a.status=mt),a.status===wt){let e=ft+(a.w_bits-8<<4)<<8,i=-1;if(i=a.strategy>=ot||a.level<2?0:a.level<6?1:6===a.level?2:3,e|=i<<6,0!==a.strstart&&(e|=32),e+=31-e%31,Et(a,e),0!==a.strstart&&(Et(a,t.adler>>>16),Et(a,65535&t.adler)),t.adler=1,a.status=mt,xt(t),0!==a.pending)return a.last_flush=-1,tt}if(57===a.status)if(t.adler=0,At(a,31),At(a,139),At(a,8),a.gzhead)At(a,(a.gzhead.text?1:0)+(a.gzhead.hcrc?2:0)+(a.gzhead.extra?4:0)+(a.gzhead.name?8:0)+(a.gzhead.comment?16:0)),At(a,255&a.gzhead.time),At(a,a.gzhead.time>>8&255),At(a,a.gzhead.time>>16&255),At(a,a.gzhead.time>>24&255),At(a,9===a.level?2:a.strategy>=ot||a.level<2?4:0),At(a,255&a.gzhead.os),a.gzhead.extra&&a.gzhead.extra.length&&(At(a,255&a.gzhead.extra.length),At(a,a.gzhead.extra.length>>8&255)),a.gzhead.hcrc&&(t.adler=H(t.adler,a.pending_buf,a.pending,0)),a.gzindex=0,a.status=69;else if(At(a,0),At(a,0),At(a,0),At(a,0),At(a,0),At(a,9===a.level?2:a.strategy>=ot||a.level<2?4:0),At(a,3),a.status=mt,xt(t),0!==a.pending)return a.last_flush=-1,tt;if(69===a.status){if(a.gzhead.extra){let e=a.pending,i=(65535&a.gzhead.extra.length)-a.gzindex;for(;a.pending+i>a.pending_buf_size;){let n=a.pending_buf_size-a.pending;if(a.pending_buf.set(a.gzhead.extra.subarray(a.gzindex,a.gzindex+n),a.pending),a.pending=a.pending_buf_size,a.gzhead.hcrc&&a.pending>e&&(t.adler=H(t.adler,a.pending_buf,a.pending-e,e)),a.gzindex+=n,xt(t),0!==a.pending)return a.last_flush=-1,tt;e=0,i-=n}let n=new Uint8Array(a.gzhead.extra);a.pending_buf.set(n.subarray(a.gzindex,a.gzindex+i),a.pending),a.pending+=i,a.gzhead.hcrc&&a.pending>e&&(t.adler=H(t.adler,a.pending_buf,a.pending-e,e)),a.gzindex=0}a.status=73}if(73===a.status){if(a.gzhead.name){let e,i=a.pending;do{if(a.pending===a.pending_buf_size){if(a.gzhead.hcrc&&a.pending>i&&(t.adler=H(t.adler,a.pending_buf,a.pending-i,i)),xt(t),0!==a.pending)return a.last_flush=-1,tt;i=0}e=a.gzindex<a.gzhead.name.length?255&a.gzhead.name.charCodeAt(a.gzindex++):0,At(a,e)}while(0!==e);a.gzhead.hcrc&&a.pending>i&&(t.adler=H(t.adler,a.pending_buf,a.pending-i,i)),a.gzindex=0}a.status=91}if(91===a.status){if(a.gzhead.comment){let e,i=a.pending;do{if(a.pending===a.pending_buf_size){if(a.gzhead.hcrc&&a.pending>i&&(t.adler=H(t.adler,a.pending_buf,a.pending-i,i)),xt(t),0!==a.pending)return a.last_flush=-1,tt;i=0}e=a.gzindex<a.gzhead.comment.length?255&a.gzhead.comment.charCodeAt(a.gzindex++):0,At(a,e)}while(0!==e);a.gzhead.hcrc&&a.pending>i&&(t.adler=H(t.adler,a.pending_buf,a.pending-i,i))}a.status=103}if(103===a.status){if(a.gzhead.hcrc){if(a.pending+2>a.pending_buf_size&&(xt(t),0!==a.pending))return a.last_flush=-1,tt;At(a,255&t.adler),At(a,t.adler>>8&255),t.adler=0}if(a.status=mt,xt(t),0!==a.pending)return a.last_flush=-1,tt}if(0!==t.avail_in||0!==a.lookahead||e!==q&&a.status!==bt){let i=0===a.level?St(a,e):a.strategy===ot?((t,e)=>{let a;for(;;){if(0===t.lookahead&&(Ut(t),0===t.lookahead)){if(e===q)return 1;break}if(t.match_length=0,a=X(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++,a&&(zt(t,!1),0===t.strm.avail_out))return 1}return t.insert=0,e===V?(zt(t,!0),0===t.strm.avail_out?3:4):t.sym_next&&(zt(t,!1),0===t.strm.avail_out)?1:2})(a,e):a.strategy===lt?((t,e)=>{let a,i,n,s;const r=t.window;for(;;){if(t.lookahead<=ct){if(Ut(t),t.lookahead<=ct&&e===q)return 1;if(0===t.lookahead)break}if(t.match_length=0,t.lookahead>=3&&t.strstart>0&&(n=t.strstart-1,i=r[n],i===r[++n]&&i===r[++n]&&i===r[++n])){s=t.strstart+ct;do{}while(i===r[++n]&&i===r[++n]&&i===r[++n]&&i===r[++n]&&i===r[++n]&&i===r[++n]&&i===r[++n]&&i===r[++n]&&n<s);t.match_length=ct-(s-n),t.match_length>t.lookahead&&(t.match_length=t.lookahead)}if(t.match_length>=3?(a=X(t,1,t.match_length-3),t.lookahead-=t.match_length,t.strstart+=t.match_length,t.match_length=0):(a=X(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++),a&&(zt(t,!1),0===t.strm.avail_out))return 1}return t.insert=0,e===V?(zt(t,!0),0===t.strm.avail_out?3:4):t.sym_next&&(zt(t,!1),0===t.strm.avail_out)?1:2})(a,e):It[a.level].func(a,e);if(3!==i&&4!==i||(a.status=bt),1===i||3===i)return 0===t.avail_out&&(a.last_flush=-1),tt;if(2===i&&(e===J?W(a):e!==$&&(Y(a,0,0,!1),e===Q&&(kt(a.head),0===a.lookahead&&(a.strstart=0,a.block_start=0,a.insert=0))),xt(t),0===t.avail_out))return a.last_flush=-1,tt}return e!==V?tt:a.wrap<=0?et:(2===a.wrap?(At(a,255&t.adler),At(a,t.adler>>8&255),At(a,t.adler>>16&255),At(a,t.adler>>24&255),At(a,255&t.total_in),At(a,t.total_in>>8&255),At(a,t.total_in>>16&255),At(a,t.total_in>>24&255)):(Et(a,t.adler>>>16),Et(a,65535&t.adler)),xt(t),a.wrap>0&&(a.wrap=-a.wrap),0!==a.pending?tt:et)},deflateEnd:t=>{if(Lt(t))return at;const e=t.state.status;return t.state=null,e===mt?gt(t,it):tt},deflateSetDictionary:(t,e)=>{let a=e.length;if(Lt(t))return at;const i=t.state,n=i.wrap;if(2===n||1===n&&i.status!==wt||i.lookahead)return at;if(1===n&&(t.adler=C(t.adler,e,a,0)),i.wrap=0,a>=i.w_size){0===n&&(kt(i.head),i.strstart=0,i.block_start=0,i.insert=0);let t=new Uint8Array(i.w_size);t.set(e.subarray(a-i.w_size,a),0),e=t,a=i.w_size}const s=t.avail_in,r=t.next_in,o=t.input;for(t.avail_in=a,t.next_in=0,t.input=e,Ut(i);i.lookahead>=3;){let t=i.strstart,e=i.lookahead-2;do{i.ins_h=yt(i,i.ins_h,i.window[t+3-1]),i.prev[t&i.w_mask]=i.head[i.ins_h],i.head[i.ins_h]=t,t++}while(--e);i.strstart=t,i.lookahead=2,Ut(i)}return i.strstart+=i.lookahead,i.block_start=i.strstart,i.insert=i.lookahead,i.lookahead=0,i.match_length=i.prev_length=2,i.match_available=0,t.next_in=r,t.input=o,t.avail_in=s,i.wrap=n,tt},deflateInfo:"pako deflate (from Nodeca project)"};const Ht=(t,e)=>Object.prototype.hasOwnProperty.call(t,e);var jt=function(t){const e=Array.prototype.slice.call(arguments,1);for(;e.length;){const a=e.shift();if(a){if("object"!=typeof a)throw new TypeError(a+"must be non-object");for(const e in a)Ht(a,e)&&(t[e]=a[e])}}return t},Kt=t=>{let e=0;for(let a=0,i=t.length;a<i;a++)e+=t[a].length;const a=new Uint8Array(e);for(let e=0,i=0,n=t.length;e<n;e++){let n=t[e];a.set(n,i),i+=n.length}return a};let Pt=!0;try{String.fromCharCode.apply(null,new Uint8Array(1))}catch(t){Pt=!1}const Yt=new Uint8Array(256);for(let t=0;t<256;t++)Yt[t]=t>=252?6:t>=248?5:t>=240?4:t>=224?3:t>=192?2:1;Yt[254]=Yt[254]=1;var Gt=t=>{if("function"==typeof TextEncoder&&TextEncoder.prototype.encode)return(new TextEncoder).encode(t);let e,a,i,n,s,r=t.length,o=0;for(n=0;n<r;n++)a=t.charCodeAt(n),55296==(64512&a)&&n+1<r&&(i=t.charCodeAt(n+1),56320==(64512&i)&&(a=65536+(a-55296<<10)+(i-56320),n++)),o+=a<128?1:a<2048?2:a<65536?3:4;for(e=new Uint8Array(o),s=0,n=0;s<o;n++)a=t.charCodeAt(n),55296==(64512&a)&&n+1<r&&(i=t.charCodeAt(n+1),56320==(64512&i)&&(a=65536+(a-55296<<10)+(i-56320),n++)),a<128?e[s++]=a:a<2048?(e[s++]=192|a>>>6,e[s++]=128|63&a):a<65536?(e[s++]=224|a>>>12,e[s++]=128|a>>>6&63,e[s++]=128|63&a):(e[s++]=240|a>>>18,e[s++]=128|a>>>12&63,e[s++]=128|a>>>6&63,e[s++]=128|63&a);return e},Xt=(t,e)=>{const a=e||t.length;if("function"==typeof TextDecoder&&TextDecoder.prototype.decode)return(new TextDecoder).decode(t.subarray(0,e));let i,n;const s=new Array(2*a);for(n=0,i=0;i<a;){let e=t[i++];if(e<128){s[n++]=e;continue}let r=Yt[e];if(r>4)s[n++]=65533,i+=r-1;else{for(e&=2===r?31:3===r?15:7;r>1&&i<a;)e=e<<6|63&t[i++],r--;r>1?s[n++]=65533:e<65536?s[n++]=e:(e-=65536,s[n++]=55296|e>>10&1023,s[n++]=56320|1023&e)}}return((t,e)=>{if(e<65534&&t.subarray&&Pt)return String.fromCharCode.apply(null,t.length===e?t:t.subarray(0,e));let a="";for(let i=0;i<e;i++)a+=String.fromCharCode(t[i]);return a})(s,n)},Wt=(t,e)=>{(e=e||t.length)>t.length&&(e=t.length);let a=e-1;for(;a>=0&&128==(192&t[a]);)a--;return a<0||0===a?e:a+Yt[t[a]]>e?a:e};var qt=function(){this.input=null,this.next_in=0,this.avail_in=0,this.total_in=0,this.output=null,this.next_out=0,this.avail_out=0,this.total_out=0,this.msg="",this.state=null,this.data_type=2,this.adler=0};const Jt=Object.prototype.toString,{Z_NO_FLUSH:Qt,Z_SYNC_FLUSH:Vt,Z_FULL_FLUSH:$t,Z_FINISH:te,Z_OK:ee,Z_STREAM_END:ae,Z_DEFAULT_COMPRESSION:ie,Z_DEFAULT_STRATEGY:ne,Z_DEFLATED:se}=K;function re(t){this.options=jt({level:ie,method:se,chunkSize:16384,windowBits:15,memLevel:8,strategy:ne},t||{});let e=this.options;e.raw&&e.windowBits>0?e.windowBits=-e.windowBits:e.gzip&&e.windowBits>0&&e.windowBits<16&&(e.windowBits+=16),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new qt,this.strm.avail_out=0;let a=Mt.deflateInit2(this.strm,e.level,e.method,e.windowBits,e.memLevel,e.strategy);if(a!==ee)throw new Error(j[a]);if(e.header&&Mt.deflateSetHeader(this.strm,e.header),e.dictionary){let t;if(t="string"==typeof e.dictionary?Gt(e.dictionary):"[object ArrayBuffer]"===Jt.call(e.dictionary)?new Uint8Array(e.dictionary):e.dictionary,a=Mt.deflateSetDictionary(this.strm,t),a!==ee)throw new Error(j[a]);this._dict_set=!0}}function oe(t,e){const a=new re(e);if(a.push(t,!0),a.err)throw a.msg||j[a.err];return a.result}re.prototype.push=function(t,e){const a=this.strm,i=this.options.chunkSize;let n,s;if(this.ended)return!1;for(s=e===~~e?e:!0===e?te:Qt,"string"==typeof t?a.input=Gt(t):"[object ArrayBuffer]"===Jt.call(t)?a.input=new Uint8Array(t):a.input=t,a.next_in=0,a.avail_in=a.input.length;;)if(0===a.avail_out&&(a.output=new Uint8Array(i),a.next_out=0,a.avail_out=i),(s===Vt||s===$t)&&a.avail_out<=6)this.onData(a.output.subarray(0,a.next_out)),a.avail_out=0;else{if(n=Mt.deflate(a,s),n===ae)return a.next_out>0&&this.onData(a.output.subarray(0,a.next_out)),n=Mt.deflateEnd(this.strm),this.onEnd(n),this.ended=!0,n===ee;if(0!==a.avail_out){if(s>0&&a.next_out>0)this.onData(a.output.subarray(0,a.next_out)),a.avail_out=0;else if(0===a.avail_in)break}else this.onData(a.output)}return!0},re.prototype.onData=function(t){this.chunks.push(t)},re.prototype.onEnd=function(t){t===ee&&(this.result=Kt(this.chunks)),this.chunks=[],this.err=t,this.msg=this.strm.msg};var le={Deflate:re,deflate:oe,deflateRaw:function(t,e){return(e=e||{}).raw=!0,oe(t,e)},gzip:function(t,e){return(e=e||{}).gzip=!0,oe(t,e)},constants:K};const he=16209;var de=function(t,e){let a,i,n,s,r,o,l,h,d,_,f,c,u,w,m,b,g,p,k,v,y,x,z,A;const E=t.state;a=t.next_in,z=t.input,i=a+(t.avail_in-5),n=t.next_out,A=t.output,s=n-(e-t.avail_out),r=n+(t.avail_out-257),o=E.dmax,l=E.wsize,h=E.whave,d=E.wnext,_=E.window,f=E.hold,c=E.bits,u=E.lencode,w=E.distcode,m=(1<<E.lenbits)-1,b=(1<<E.distbits)-1;t:do{c<15&&(f+=z[a++]<<c,c+=8,f+=z[a++]<<c,c+=8),g=u[f&m];e:for(;;){if(p=g>>>24,f>>>=p,c-=p,p=g>>>16&255,0===p)A[n++]=65535&g;else{if(!(16&p)){if(0==(64&p)){g=u[(65535&g)+(f&(1<<p)-1)];continue e}if(32&p){E.mode=16191;break t}t.msg="invalid literal/length code",E.mode=he;break t}k=65535&g,p&=15,p&&(c<p&&(f+=z[a++]<<c,c+=8),k+=f&(1<<p)-1,f>>>=p,c-=p),c<15&&(f+=z[a++]<<c,c+=8,f+=z[a++]<<c,c+=8),g=w[f&b];a:for(;;){if(p=g>>>24,f>>>=p,c-=p,p=g>>>16&255,!(16&p)){if(0==(64&p)){g=w[(65535&g)+(f&(1<<p)-1)];continue a}t.msg="invalid distance code",E.mode=he;break t}if(v=65535&g,p&=15,c<p&&(f+=z[a++]<<c,c+=8,c<p&&(f+=z[a++]<<c,c+=8)),v+=f&(1<<p)-1,v>o){t.msg="invalid distance too far back",E.mode=he;break t}if(f>>>=p,c-=p,p=n-s,v>p){if(p=v-p,p>h&&E.sane){t.msg="invalid distance too far back",E.mode=he;break t}if(y=0,x=_,0===d){if(y+=l-p,p<k){k-=p;do{A[n++]=_[y++]}while(--p);y=n-v,x=A}}else if(d<p){if(y+=l+d-p,p-=d,p<k){k-=p;do{A[n++]=_[y++]}while(--p);if(y=0,d<k){p=d,k-=p;do{A[n++]=_[y++]}while(--p);y=n-v,x=A}}}else if(y+=d-p,p<k){k-=p;do{A[n++]=_[y++]}while(--p);y=n-v,x=A}for(;k>2;)A[n++]=x[y++],A[n++]=x[y++],A[n++]=x[y++],k-=3;k&&(A[n++]=x[y++],k>1&&(A[n++]=x[y++]))}else{y=n-v;do{A[n++]=A[y++],A[n++]=A[y++],A[n++]=A[y++],k-=3}while(k>2);k&&(A[n++]=A[y++],k>1&&(A[n++]=A[y++]))}break}}break}}while(a<i&&n<r);k=c>>3,a-=k,c-=k<<3,f&=(1<<c)-1,t.next_in=a,t.next_out=n,t.avail_in=a<i?i-a+5:5-(a-i),t.avail_out=n<r?r-n+257:257-(n-r),E.hold=f,E.bits=c};const _e=15,fe=new Uint16Array([3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258,0,0]),ce=new Uint8Array([16,16,16,16,16,16,16,16,17,17,17,17,18,18,18,18,19,19,19,19,20,20,20,20,21,21,21,21,16,72,78]),ue=new Uint16Array([1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577,0,0]),we=new Uint8Array([16,16,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,64,64]);var me=(t,e,a,i,n,s,r,o)=>{const l=o.bits;let h,d,_,f,c,u,w=0,m=0,b=0,g=0,p=0,k=0,v=0,y=0,x=0,z=0,A=null;const E=new Uint16Array(16),R=new Uint16Array(16);let Z,U,S,D=null;for(w=0;w<=_e;w++)E[w]=0;for(m=0;m<i;m++)E[e[a+m]]++;for(p=l,g=_e;g>=1&&0===E[g];g--);if(p>g&&(p=g),0===g)return n[s++]=20971520,n[s++]=20971520,o.bits=1,0;for(b=1;b<g&&0===E[b];b++);for(p<b&&(p=b),y=1,w=1;w<=_e;w++)if(y<<=1,y-=E[w],y<0)return-1;if(y>0&&(0===t||1!==g))return-1;for(R[1]=0,w=1;w<_e;w++)R[w+1]=R[w]+E[w];for(m=0;m<i;m++)0!==e[a+m]&&(r[R[e[a+m]]++]=m);if(0===t?(A=D=r,u=20):1===t?(A=fe,D=ce,u=257):(A=ue,D=we,u=0),z=0,m=0,w=b,c=s,k=p,v=0,_=-1,x=1<<p,f=x-1,1===t&&x>852||2===t&&x>592)return 1;for(;;){Z=w-v,r[m]+1<u?(U=0,S=r[m]):r[m]>=u?(U=D[r[m]-u],S=A[r[m]-u]):(U=96,S=0),h=1<<w-v,d=1<<k,b=d;do{d-=h,n[c+(z>>v)+d]=Z<<24|U<<16|S|0}while(0!==d);for(h=1<<w-1;z&h;)h>>=1;if(0!==h?(z&=h-1,z+=h):z=0,m++,0==--E[w]){if(w===g)break;w=e[a+r[m]]}if(w>p&&(z&f)!==_){for(0===v&&(v=p),c+=b,k=w-v,y=1<<k;k+v<g&&(y-=E[k+v],!(y<=0));)k++,y<<=1;if(x+=1<<k,1===t&&x>852||2===t&&x>592)return 1;_=z&f,n[_]=p<<24|k<<16|c-s|0}}return 0!==z&&(n[c+z]=w-v<<24|64<<16|0),o.bits=p,0};const{Z_FINISH:be,Z_BLOCK:ge,Z_TREES:pe,Z_OK:ke,Z_STREAM_END:ve,Z_NEED_DICT:ye,Z_STREAM_ERROR:xe,Z_DATA_ERROR:ze,Z_MEM_ERROR:Ae,Z_BUF_ERROR:Ee,Z_DEFLATED:Re}=K,Ze=16180,Ue=16190,Se=16191,De=16192,Te=16194,Oe=16199,Ie=16200,Fe=16206,Le=16209,Ne=t=>(t>>>24&255)+(t>>>8&65280)+((65280&t)<<8)+((255&t)<<24);function Be(){this.strm=null,this.mode=0,this.last=!1,this.wrap=0,this.havedict=!1,this.flags=0,this.dmax=0,this.check=0,this.total=0,this.head=null,this.wbits=0,this.wsize=0,this.whave=0,this.wnext=0,this.window=null,this.hold=0,this.bits=0,this.length=0,this.offset=0,this.extra=0,this.lencode=null,this.distcode=null,this.lenbits=0,this.distbits=0,this.ncode=0,this.nlen=0,this.ndist=0,this.have=0,this.next=null,this.lens=new Uint16Array(320),this.work=new Uint16Array(288),this.lendyn=null,this.distdyn=null,this.sane=0,this.back=0,this.was=0}const Ce=t=>{if(!t)return 1;const e=t.state;return!e||e.strm!==t||e.mode<Ze||e.mode>16211?1:0},Me=t=>{if(Ce(t))return xe;const e=t.state;return t.total_in=t.total_out=e.total=0,t.msg="",e.wrap&&(t.adler=1&e.wrap),e.mode=Ze,e.last=0,e.havedict=0,e.flags=-1,e.dmax=32768,e.head=null,e.hold=0,e.bits=0,e.lencode=e.lendyn=new Int32Array(852),e.distcode=e.distdyn=new Int32Array(592),e.sane=1,e.back=-1,ke},He=t=>{if(Ce(t))return xe;const e=t.state;return e.wsize=0,e.whave=0,e.wnext=0,Me(t)},je=(t,e)=>{let a;if(Ce(t))return xe;const i=t.state;return e<0?(a=0,e=-e):(a=5+(e>>4),e<48&&(e&=15)),e&&(e<8||e>15)?xe:(null!==i.window&&i.wbits!==e&&(i.window=null),i.wrap=a,i.wbits=e,He(t))},Ke=(t,e)=>{if(!t)return xe;const a=new Be;t.state=a,a.strm=t,a.window=null,a.mode=Ze;const i=je(t,e);return i!==ke&&(t.state=null),i};let Pe,Ye,Ge=!0;const Xe=t=>{if(Ge){Pe=new Int32Array(512),Ye=new Int32Array(32);let e=0;for(;e<144;)t.lens[e++]=8;for(;e<256;)t.lens[e++]=9;for(;e<280;)t.lens[e++]=7;for(;e<288;)t.lens[e++]=8;for(me(1,t.lens,0,288,Pe,0,t.work,{bits:9}),e=0;e<32;)t.lens[e++]=5;me(2,t.lens,0,32,Ye,0,t.work,{bits:5}),Ge=!1}t.lencode=Pe,t.lenbits=9,t.distcode=Ye,t.distbits=5},We=(t,e,a,i)=>{let n;const s=t.state;return null===s.window&&(s.wsize=1<<s.wbits,s.wnext=0,s.whave=0,s.window=new Uint8Array(s.wsize)),i>=s.wsize?(s.window.set(e.subarray(a-s.wsize,a),0),s.wnext=0,s.whave=s.wsize):(n=s.wsize-s.wnext,n>i&&(n=i),s.window.set(e.subarray(a-i,a-i+n),s.wnext),(i-=n)?(s.window.set(e.subarray(a-i,a),0),s.wnext=i,s.whave=s.wsize):(s.wnext+=n,s.wnext===s.wsize&&(s.wnext=0),s.whave<s.wsize&&(s.whave+=n))),0};var qe={inflateReset:He,inflateReset2:je,inflateResetKeep:Me,inflateInit:t=>Ke(t,15),inflateInit2:Ke,inflate:(t,e)=>{let a,i,n,s,r,o,l,h,d,_,f,c,u,w,m,b,g,p,k,v,y,x,z=0;const A=new Uint8Array(4);let E,R;const Z=new Uint8Array([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]);if(Ce(t)||!t.output||!t.input&&0!==t.avail_in)return xe;a=t.state,a.mode===Se&&(a.mode=De),r=t.next_out,n=t.output,l=t.avail_out,s=t.next_in,i=t.input,o=t.avail_in,h=a.hold,d=a.bits,_=o,f=l,x=ke;t:for(;;)switch(a.mode){case Ze:if(0===a.wrap){a.mode=De;break}for(;d<16;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(2&a.wrap&&35615===h){0===a.wbits&&(a.wbits=15),a.check=0,A[0]=255&h,A[1]=h>>>8&255,a.check=H(a.check,A,2,0),h=0,d=0,a.mode=16181;break}if(a.head&&(a.head.done=!1),!(1&a.wrap)||(((255&h)<<8)+(h>>8))%31){t.msg="incorrect header check",a.mode=Le;break}if((15&h)!==Re){t.msg="unknown compression method",a.mode=Le;break}if(h>>>=4,d-=4,y=8+(15&h),0===a.wbits&&(a.wbits=y),y>15||y>a.wbits){t.msg="invalid window size",a.mode=Le;break}a.dmax=1<<a.wbits,a.flags=0,t.adler=a.check=1,a.mode=512&h?16189:Se,h=0,d=0;break;case 16181:for(;d<16;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(a.flags=h,(255&a.flags)!==Re){t.msg="unknown compression method",a.mode=Le;break}if(57344&a.flags){t.msg="unknown header flags set",a.mode=Le;break}a.head&&(a.head.text=h>>8&1),512&a.flags&&4&a.wrap&&(A[0]=255&h,A[1]=h>>>8&255,a.check=H(a.check,A,2,0)),h=0,d=0,a.mode=16182;case 16182:for(;d<32;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.head&&(a.head.time=h),512&a.flags&&4&a.wrap&&(A[0]=255&h,A[1]=h>>>8&255,A[2]=h>>>16&255,A[3]=h>>>24&255,a.check=H(a.check,A,4,0)),h=0,d=0,a.mode=16183;case 16183:for(;d<16;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.head&&(a.head.xflags=255&h,a.head.os=h>>8),512&a.flags&&4&a.wrap&&(A[0]=255&h,A[1]=h>>>8&255,a.check=H(a.check,A,2,0)),h=0,d=0,a.mode=16184;case 16184:if(1024&a.flags){for(;d<16;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.length=h,a.head&&(a.head.extra_len=h),512&a.flags&&4&a.wrap&&(A[0]=255&h,A[1]=h>>>8&255,a.check=H(a.check,A,2,0)),h=0,d=0}else a.head&&(a.head.extra=null);a.mode=16185;case 16185:if(1024&a.flags&&(c=a.length,c>o&&(c=o),c&&(a.head&&(y=a.head.extra_len-a.length,a.head.extra||(a.head.extra=new Uint8Array(a.head.extra_len)),a.head.extra.set(i.subarray(s,s+c),y)),512&a.flags&&4&a.wrap&&(a.check=H(a.check,i,c,s)),o-=c,s+=c,a.length-=c),a.length))break t;a.length=0,a.mode=16186;case 16186:if(2048&a.flags){if(0===o)break t;c=0;do{y=i[s+c++],a.head&&y&&a.length<65536&&(a.head.name+=String.fromCharCode(y))}while(y&&c<o);if(512&a.flags&&4&a.wrap&&(a.check=H(a.check,i,c,s)),o-=c,s+=c,y)break t}else a.head&&(a.head.name=null);a.length=0,a.mode=16187;case 16187:if(4096&a.flags){if(0===o)break t;c=0;do{y=i[s+c++],a.head&&y&&a.length<65536&&(a.head.comment+=String.fromCharCode(y))}while(y&&c<o);if(512&a.flags&&4&a.wrap&&(a.check=H(a.check,i,c,s)),o-=c,s+=c,y)break t}else a.head&&(a.head.comment=null);a.mode=16188;case 16188:if(512&a.flags){for(;d<16;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(4&a.wrap&&h!==(65535&a.check)){t.msg="header crc mismatch",a.mode=Le;break}h=0,d=0}a.head&&(a.head.hcrc=a.flags>>9&1,a.head.done=!0),t.adler=a.check=0,a.mode=Se;break;case 16189:for(;d<32;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}t.adler=a.check=Ne(h),h=0,d=0,a.mode=Ue;case Ue:if(0===a.havedict)return t.next_out=r,t.avail_out=l,t.next_in=s,t.avail_in=o,a.hold=h,a.bits=d,ye;t.adler=a.check=1,a.mode=Se;case Se:if(e===ge||e===pe)break t;case De:if(a.last){h>>>=7&d,d-=7&d,a.mode=Fe;break}for(;d<3;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}switch(a.last=1&h,h>>>=1,d-=1,3&h){case 0:a.mode=16193;break;case 1:if(Xe(a),a.mode=Oe,e===pe){h>>>=2,d-=2;break t}break;case 2:a.mode=16196;break;case 3:t.msg="invalid block type",a.mode=Le}h>>>=2,d-=2;break;case 16193:for(h>>>=7&d,d-=7&d;d<32;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if((65535&h)!=(h>>>16^65535)){t.msg="invalid stored block lengths",a.mode=Le;break}if(a.length=65535&h,h=0,d=0,a.mode=Te,e===pe)break t;case Te:a.mode=16195;case 16195:if(c=a.length,c){if(c>o&&(c=o),c>l&&(c=l),0===c)break t;n.set(i.subarray(s,s+c),r),o-=c,s+=c,l-=c,r+=c,a.length-=c;break}a.mode=Se;break;case 16196:for(;d<14;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(a.nlen=257+(31&h),h>>>=5,d-=5,a.ndist=1+(31&h),h>>>=5,d-=5,a.ncode=4+(15&h),h>>>=4,d-=4,a.nlen>286||a.ndist>30){t.msg="too many length or distance symbols",a.mode=Le;break}a.have=0,a.mode=16197;case 16197:for(;a.have<a.ncode;){for(;d<3;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.lens[Z[a.have++]]=7&h,h>>>=3,d-=3}for(;a.have<19;)a.lens[Z[a.have++]]=0;if(a.lencode=a.lendyn,a.lenbits=7,E={bits:a.lenbits},x=me(0,a.lens,0,19,a.lencode,0,a.work,E),a.lenbits=E.bits,x){t.msg="invalid code lengths set",a.mode=Le;break}a.have=0,a.mode=16198;case 16198:for(;a.have<a.nlen+a.ndist;){for(;z=a.lencode[h&(1<<a.lenbits)-1],m=z>>>24,b=z>>>16&255,g=65535&z,!(m<=d);){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(g<16)h>>>=m,d-=m,a.lens[a.have++]=g;else{if(16===g){for(R=m+2;d<R;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(h>>>=m,d-=m,0===a.have){t.msg="invalid bit length repeat",a.mode=Le;break}y=a.lens[a.have-1],c=3+(3&h),h>>>=2,d-=2}else if(17===g){for(R=m+3;d<R;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}h>>>=m,d-=m,y=0,c=3+(7&h),h>>>=3,d-=3}else{for(R=m+7;d<R;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}h>>>=m,d-=m,y=0,c=11+(127&h),h>>>=7,d-=7}if(a.have+c>a.nlen+a.ndist){t.msg="invalid bit length repeat",a.mode=Le;break}for(;c--;)a.lens[a.have++]=y}}if(a.mode===Le)break;if(0===a.lens[256]){t.msg="invalid code -- missing end-of-block",a.mode=Le;break}if(a.lenbits=9,E={bits:a.lenbits},x=me(1,a.lens,0,a.nlen,a.lencode,0,a.work,E),a.lenbits=E.bits,x){t.msg="invalid literal/lengths set",a.mode=Le;break}if(a.distbits=6,a.distcode=a.distdyn,E={bits:a.distbits},x=me(2,a.lens,a.nlen,a.ndist,a.distcode,0,a.work,E),a.distbits=E.bits,x){t.msg="invalid distances set",a.mode=Le;break}if(a.mode=Oe,e===pe)break t;case Oe:a.mode=Ie;case Ie:if(o>=6&&l>=258){t.next_out=r,t.avail_out=l,t.next_in=s,t.avail_in=o,a.hold=h,a.bits=d,de(t,f),r=t.next_out,n=t.output,l=t.avail_out,s=t.next_in,i=t.input,o=t.avail_in,h=a.hold,d=a.bits,a.mode===Se&&(a.back=-1);break}for(a.back=0;z=a.lencode[h&(1<<a.lenbits)-1],m=z>>>24,b=z>>>16&255,g=65535&z,!(m<=d);){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(b&&0==(240&b)){for(p=m,k=b,v=g;z=a.lencode[v+((h&(1<<p+k)-1)>>p)],m=z>>>24,b=z>>>16&255,g=65535&z,!(p+m<=d);){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}h>>>=p,d-=p,a.back+=p}if(h>>>=m,d-=m,a.back+=m,a.length=g,0===b){a.mode=16205;break}if(32&b){a.back=-1,a.mode=Se;break}if(64&b){t.msg="invalid literal/length code",a.mode=Le;break}a.extra=15&b,a.mode=16201;case 16201:if(a.extra){for(R=a.extra;d<R;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.length+=h&(1<<a.extra)-1,h>>>=a.extra,d-=a.extra,a.back+=a.extra}a.was=a.length,a.mode=16202;case 16202:for(;z=a.distcode[h&(1<<a.distbits)-1],m=z>>>24,b=z>>>16&255,g=65535&z,!(m<=d);){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(0==(240&b)){for(p=m,k=b,v=g;z=a.distcode[v+((h&(1<<p+k)-1)>>p)],m=z>>>24,b=z>>>16&255,g=65535&z,!(p+m<=d);){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}h>>>=p,d-=p,a.back+=p}if(h>>>=m,d-=m,a.back+=m,64&b){t.msg="invalid distance code",a.mode=Le;break}a.offset=g,a.extra=15&b,a.mode=16203;case 16203:if(a.extra){for(R=a.extra;d<R;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}a.offset+=h&(1<<a.extra)-1,h>>>=a.extra,d-=a.extra,a.back+=a.extra}if(a.offset>a.dmax){t.msg="invalid distance too far back",a.mode=Le;break}a.mode=16204;case 16204:if(0===l)break t;if(c=f-l,a.offset>c){if(c=a.offset-c,c>a.whave&&a.sane){t.msg="invalid distance too far back",a.mode=Le;break}c>a.wnext?(c-=a.wnext,u=a.wsize-c):u=a.wnext-c,c>a.length&&(c=a.length),w=a.window}else w=n,u=r-a.offset,c=a.length;c>l&&(c=l),l-=c,a.length-=c;do{n[r++]=w[u++]}while(--c);0===a.length&&(a.mode=Ie);break;case 16205:if(0===l)break t;n[r++]=a.length,l--,a.mode=Ie;break;case Fe:if(a.wrap){for(;d<32;){if(0===o)break t;o--,h|=i[s++]<<d,d+=8}if(f-=l,t.total_out+=f,a.total+=f,4&a.wrap&&f&&(t.adler=a.check=a.flags?H(a.check,n,f,r-f):C(a.check,n,f,r-f)),f=l,4&a.wrap&&(a.flags?h:Ne(h))!==a.check){t.msg="incorrect data check",a.mode=Le;break}h=0,d=0}a.mode=16207;case 16207:if(a.wrap&&a.flags){for(;d<32;){if(0===o)break t;o--,h+=i[s++]<<d,d+=8}if(4&a.wrap&&h!==(4294967295&a.total)){t.msg="incorrect length check",a.mode=Le;break}h=0,d=0}a.mode=16208;case 16208:x=ve;break t;case Le:x=ze;break t;case 16210:return Ae;default:return xe}return t.next_out=r,t.avail_out=l,t.next_in=s,t.avail_in=o,a.hold=h,a.bits=d,(a.wsize||f!==t.avail_out&&a.mode<Le&&(a.mode<Fe||e!==be))&&We(t,t.output,t.next_out,f-t.avail_out),_-=t.avail_in,f-=t.avail_out,t.total_in+=_,t.total_out+=f,a.total+=f,4&a.wrap&&f&&(t.adler=a.check=a.flags?H(a.check,n,f,t.next_out-f):C(a.check,n,f,t.next_out-f)),t.data_type=a.bits+(a.last?64:0)+(a.mode===Se?128:0)+(a.mode===Oe||a.mode===Te?256:0),(0===_&&0===f||e===be)&&x===ke&&(x=Ee),x},inflateEnd:t=>{if(Ce(t))return xe;let e=t.state;return e.window&&(e.window=null),t.state=null,ke},inflateGetHeader:(t,e)=>{if(Ce(t))return xe;const a=t.state;return 0==(2&a.wrap)?xe:(a.head=e,e.done=!1,ke)},inflateSetDictionary:(t,e)=>{const a=e.length;let i,n,s;return Ce(t)?xe:(i=t.state,0!==i.wrap&&i.mode!==Ue?xe:i.mode===Ue&&(n=1,n=C(n,e,a,0),n!==i.check)?ze:(s=We(t,e,a,a),s?(i.mode=16210,Ae):(i.havedict=1,ke)))},inflateInfo:"pako inflate (from Nodeca project)"};var Je=function(){this.text=0,this.time=0,this.xflags=0,this.os=0,this.extra=null,this.extra_len=0,this.name="",this.comment="",this.hcrc=0,this.done=!1};const Qe=Object.prototype.toString,{Z_NO_FLUSH:Ve,Z_FINISH:$e,Z_OK:ta,Z_STREAM_END:ea,Z_NEED_DICT:aa,Z_STREAM_ERROR:ia,Z_DATA_ERROR:na,Z_MEM_ERROR:sa}=K;function ra(t){this.options=jt({chunkSize:65536,windowBits:15,to:""},t||{});const e=this.options;e.raw&&e.windowBits>=0&&e.windowBits<16&&(e.windowBits=-e.windowBits,0===e.windowBits&&(e.windowBits=-15)),!(e.windowBits>=0&&e.windowBits<16)||t&&t.windowBits||(e.windowBits+=32),e.windowBits>15&&e.windowBits<48&&0==(15&e.windowBits)&&(e.windowBits|=15),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new qt,this.strm.avail_out=0;let a=qe.inflateInit2(this.strm,e.windowBits);if(a!==ta)throw new Error(j[a]);if(this.header=new Je,qe.inflateGetHeader(this.strm,this.header),e.dictionary&&("string"==typeof e.dictionary?e.dictionary=Gt(e.dictionary):"[object ArrayBuffer]"===Qe.call(e.dictionary)&&(e.dictionary=new Uint8Array(e.dictionary)),e.raw&&(a=qe.inflateSetDictionary(this.strm,e.dictionary),a!==ta)))throw new Error(j[a])}function oa(t,e){const a=new ra(e);if(a.push(t),a.err)throw a.msg||j[a.err];return a.result}ra.prototype.push=function(t,e){const a=this.strm,i=this.options.chunkSize,n=this.options.dictionary;let s,r,o;if(this.ended)return!1;for(r=e===~~e?e:!0===e?$e:Ve,"[object ArrayBuffer]"===Qe.call(t)?a.input=new Uint8Array(t):a.input=t,a.next_in=0,a.avail_in=a.input.length;;){for(0===a.avail_out&&(a.output=new Uint8Array(i),a.next_out=0,a.avail_out=i),s=qe.inflate(a,r),s===aa&&n&&(s=qe.inflateSetDictionary(a,n),s===ta?s=qe.inflate(a,r):s===na&&(s=aa));a.avail_in>0&&s===ea&&a.state.wrap>0&&0!==t[a.next_in];)qe.inflateReset(a),s=qe.inflate(a,r);switch(s){case ia:case na:case aa:case sa:return this.onEnd(s),this.ended=!0,!1}if(o=a.avail_out,a.next_out&&(0===a.avail_out||s===ea))if("string"===this.options.to){let t=Wt(a.output,a.next_out),e=a.next_out-t,n=Xt(a.output,t);a.next_out=e,a.avail_out=i-e,e&&a.output.set(a.output.subarray(t,t+e),0),this.onData(n)}else this.onData(a.output.length===a.next_out?a.output:a.output.subarray(0,a.next_out));if(s!==ta||0!==o){if(s===ea)return s=qe.inflateEnd(this.strm),this.onEnd(s),this.ended=!0,!0;if(0===a.avail_in)break}}return!0},ra.prototype.onData=function(t){this.chunks.push(t)},ra.prototype.onEnd=function(t){t===ta&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=Kt(this.chunks)),this.chunks=[],this.err=t,this.msg=this.strm.msg};var la={Inflate:ra,inflate:oa,inflateRaw:function(t,e){return(e=e||{}).raw=!0,oa(t,e)},ungzip:oa,constants:K};const{Deflate:ha,deflate:da,deflateRaw:_a,gzip:fa}=le,{Inflate:ca,inflate:ua,inflateRaw:wa,ungzip:ma}=la;var ba=ha,ga=da,pa=_a,ka=fa,va=ca,ya=ua,xa=wa,za=ma,Aa=K,Ea={Deflate:ba,deflate:ga,deflateRaw:pa,gzip:ka,Inflate:va,inflate:ya,inflateRaw:xa,ungzip:za,constants:Aa};t.Deflate=ba,t.Inflate=va,t.constants=Aa,t.default=Ea,t.deflate=ga,t.deflateRaw=pa,t.gzip=ka,t.inflate=ya,t.inflateRaw=xa,t.ungzip=za,Object.defineProperty(t,"__esModule",{value:!0})}));
+
+</script>
+<script>
+"use strict";
+/* ================= 工具 ================= */
+const $=s=>document.querySelector(s);
+const SVGNS="http://www.w3.org/2000/svg";
+const FONT_UI='"Segoe UI","Microsoft YaHei",sans-serif';
+const FONT_SERIF='Georgia,"Times New Roman",serif';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const snap8=v=>Math.round(v/8)*8;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function S(tag,attrs,parent){const e=document.createElementNS(SVGNS,tag);
+  for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function toast(msg){const d=document.createElement('div');d.className='toast';d.textContent=msg;
+  $('#toasts').appendChild(d);setTimeout(()=>{d.style.transition='opacity .4s';d.style.opacity='0';
+  setTimeout(()=>d.remove(),420);},2400);}
+function fmtNum(v){if(typeof v!=='number'||!isFinite(v))return String(v);
+  if(Number.isInteger(v))return String(v);
+  const s=Number(v.toPrecision(6));return String(s);}
+function fmtVal(v){if(v===undefined||v===null)return '—';
+  if(typeof v==='boolean')return v?'真':'假';
+  if(typeof v==='number')return fmtNum(v);
+  const s=String(v);return s.length>12?s.slice(0,12)+'…':s;}
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},600);}
+const safeName=s=>(s||'未命名工程').replace(/[\\/:*?"<>|\s]+/g,'_').slice(0,60);
+
+/* ================= 类型与节点注册表 ================= */
+const T={num:{c:'#b3742d',n:'数值'},bool:{c:'#5f8a4b',n:'布尔'},str:{c:'#b05a7e',n:'字符串'},any:{c:'#57544d',n:'数据'}};
+const KINDS={
+  numCtl :{cat:'ctl',ins:[],outs:[['数值','num']],label:'数值控件'},
+  boolCtl:{cat:'ctl',ins:[],outs:[['值','bool']],label:'布尔控件'},
+  strCtl :{cat:'ctl',ins:[],outs:[['文本','str']],label:'字符串控件'},
+  numInd :{cat:'ind',ins:[['数值','num']],outs:[],label:'数值指示器'},
+  boolInd:{cat:'ind',ins:[['值','bool']],outs:[],label:'布尔指示器'},
+  strInd :{cat:'ind',ins:[['文本','str']],outs:[],label:'字符串指示器'},
+  numConst :{cat:'const',ins:[],outs:[['值','num']],label:'数值常数',def:0},
+  boolConst:{cat:'const',ins:[],outs:[['值','bool']],label:'真假常数',def:true},
+  strConst :{cat:'const',ins:[],outs:[['文本','str']],label:'文本常数',def:'文本'},
+  add:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A+B','num']],glyph:'+',label:'加',fn:(a,b)=>a+b},
+  sub:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A−B','num']],glyph:'−',label:'减',fn:(a,b)=>a-b},
+  mul:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A×B','num']],glyph:'×',label:'乘',fn:(a,b)=>a*b},
+  div:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A÷B','num']],glyph:'÷',label:'除',
+       fn:(a,b)=>{if(b===0)throw new Error('除数为零');return a/b;}},
+  neg:{cat:'fn',ins:[['x','num']],outs:[['−x','num']],glyph:'−',label:'取负',fn:a=>-a},
+  rand:{cat:'fn',ins:[],outs:[['0…1','num']],glyph:'rnd',label:'随机数'},
+  gt:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A>B','bool']],glyph:'>',label:'大于',fn:(a,b)=>a>b},
+  lt:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A<B','bool']],glyph:'<',label:'小于',fn:(a,b)=>a<b},
+  eq:{cat:'fn',ins:[['A','num'],['B','num']],outs:[['A=B','bool']],glyph:'=',label:'等于',fn:(a,b)=>a===b},
+  and:{cat:'fn',ins:[['A','bool'],['B','bool']],outs:[['A∧B','bool']],glyph:'∧',label:'与',fn:(a,b)=>a&&b},
+  or :{cat:'fn',ins:[['A','bool'],['B','bool']],outs:[['A∨B','bool']],glyph:'∨',label:'或',fn:(a,b)=>a||b},
+  not:{cat:'fn',ins:[['x','bool']],outs:[['¬x','bool']],glyph:'¬',label:'非',fn:a=>!a},
+  concat:{cat:'fn',ins:[['A','str'],['B','str']],outs:[['A+B','str']],glyph:'&',label:'字符串连接',fn:(a,b)=>String(a)+String(b)},
+  len:{cat:'fn',ins:[['s','str']],outs:[['长度','num']],glyph:'#',label:'字符串长度',fn:s=>String(s).length},
+  forFrame:{cat:'frame',ins:[['N','num']],outs:[],label:'For 循环'},
+  whileFrame:{cat:'frame',ins:[['停止','bool']],outs:[],label:'While 循环'},
+  note:{cat:'note',ins:[],outs:[],label:'注释'},
+};
+const PALETTE=[
+  ['控件与指示器',['numCtl','boolCtl','strCtl','numInd','boolInd','strInd']],
+  ['常数',['numConst','boolConst','strConst']],
+  ['数值运算',['add','sub','mul','div','neg','rand']],
+  ['比较',['gt','lt','eq']],
+  ['布尔运算',['and','or','not']],
+  ['字符串',['concat','len']],
+  ['结构',['forFrame','whileFrame']],
+  ['其他',['note']],
+];
+const PALETTE_GLYPH={numCtl:['123','tc'],boolCtl:['T/F','tb'],strCtl:['abc','ts'],
+  numInd:['123','dark'],boolInd:['T/F','dark'],strInd:['abc','dark'],
+  numConst:['#','tc'],boolConst:['T','tb'],strConst:['"','ts'],
+  forFrame:['N↻',''],whileFrame:['∞',''],note:['¶','']};
+
+function defSize(kind){const k=KINDS[kind];
+  if(k.cat==='fn')return [56,44];
+  if(k.cat==='ctl'||k.cat==='ind')return [92,58];
+  if(k.cat==='const')return [68,44];
+  if(k.cat==='note')return [210,120];
+  if(k.cat==='frame')return [250,180];
+  return [80,50];}
+
+/* ================= 状态 ================= */
+let state={name:'未命名工程',meta:{source:'new',labview:null},nodes:[],wires:[],seq:1};
+let selection={nodes:new Set(),wires:new Set()};
+let view={x:0,y:0,k:1};
+let mode=null, pending=null, penCur=null, spaceHeld=false, selDirty=true;
+let docDirty=false; /* 有未保存改动 */
+let marquee=null; /* 框选矩形:{sx,sy,x,y,add} 屏幕坐标 */
+let undoStack=[], redoStack=[];
+let lastIssues={errs:[],warns:[]};
+
+const nodeById=id=>state.nodes.find(n=>n.id===id);
+const wireInto=(node,term)=>state.wires.find(w=>w.to===node&&w.toTerm===term);
+
+function countKind(kind){return state.nodes.filter(n=>n.kind===kind).length;}
+function addNode(kind,x,y){
+  const [w,h]=defSize(kind), k=KINDS[kind];
+  const n={id:'n'+(state.seq++),kind,label:k.label+' '+(countKind(kind)+1),x:snap8(x-w/2),y:snap8(y-h/2),w,h,props:{}};
+  if(k.cat==='const'||k.cat==='ctl')n.props.value=structuredClone(k.def);
+  if(kind==='forFrame')n.props.n=5;
+  if(kind==='note')n.props.text=k.label+'…\n(在右侧检查器中编辑内容)';
+  state.nodes.push(n);return n;}
+
+function termPos(n,dir,i){const k=KINDS[n.kind];
+  if(k.cat==='frame'){
+    if(n.kind==='forFrame')return {x:n.x+18,y:n.y};
+    return {x:n.x+n.w-18,y:n.y+n.h};}
+  if(dir==='in'){const m=k.ins.length;return {x:n.x,y:n.y+n.h*(i+1)/(m+1)};}
+  const m=k.outs.length;return {x:n.x+n.w,y:n.y+n.h*(i+1)/(m+1)};}
+
+function orthPath(x1,y1,x2,y2){
+  const r=v=>Math.round(v*10)/10;
+  if(Math.abs(y1-y2)<1.5)return `M${r(x1)},${r(y1)} L${r(x2)},${r(y2)}`;
+  const m=(x2>x1+24)?(x1+x2)/2:Math.max(x1,x2)+24;
+  return `M${r(x1)},${r(y1)} L${r(m)},${r(y1)} L${r(m)},${r(y2)} L${r(x2)},${r(y2)}`;}
+
+/* ================= 撤销 / 持久化 ================= */
+function serialize(){return JSON.stringify({name:state.name,meta:state.meta,nodes:state.nodes,wires:state.wires,seq:state.seq});}
+function applyDoc(str){const o=JSON.parse(str);
+  state.name=o.name;state.meta=o.meta||{source:'new'};state.nodes=o.nodes||[];state.wires=o.wires||[];state.seq=o.seq||1;
+  state.nodes.forEach(n=>{delete n._val;delete n._flash;});
+  lvFixKinds();
+  selection.nodes.clear();selection.wires.clear();selDirty=true;}
+function snapshot(){undoStack.push(serialize());if(undoStack.length>100)undoStack.shift();redoStack.length=0;updateUndoBtns();setDirty(true);}
+function setDirty(v){docDirty=v;const el=$('#statusDirty');if(el)el.classList.toggle('on',!!v);document.title=(v?'● ':'')+'砼 · VI 编辑器';}
+function isHosted(){return !!(window.chrome&&window.chrome.webview&&typeof window.chrome.webview.postMessage==='function');}
+function undo(){if(!undoStack.length)return;redoStack.push(serialize());applyDoc(undoStack.pop());updateUndoBtns();render();renderPanel();}
+function redo(){if(!redoStack.length)return;undoStack.push(serialize());applyDoc(redoStack.pop());updateUndoBtns();render();renderPanel();}
+function updateUndoBtns(){$('#btnUndo').disabled=!undoStack.length;$('#btnRedo').disabled=!redoStack.length;}
+
+let lsTimer=null;
+function autosave(){clearTimeout(lsTimer);lsTimer=setTimeout(()=>{try{
+  localStorage.setItem('tong_vi_last',JSON.stringify({ts:Date.now(),doc:serialize()}));}catch(e){}},600);}
+
+/* ================= 渲染 ================= */
+const svg=$('#diagram'),gRoot=$('#gRoot'),gUnder=$('#gUnder'),gWires=$('#gWires'),gNodes=$('#gNodes'),gTemp=$('#gTemp');
+function syncView(){gRoot.setAttribute('transform',`translate(${view.x},${view.y}) scale(${view.k})`);
+  $('#grid').setAttribute('patternTransform',`translate(${view.x},${view.y}) scale(${view.k})`);
+  $('#zoomPct').textContent=Math.round(view.k*100)+'%';$('#statusZoom').textContent=Math.round(view.k*100)+'%';}
+
+function drawWire(w,parent,opts){const a=nodeById(w.from),b=nodeById(w.to);if(!a||!b)return;
+  const p1=termPos(a,'out',w.fromTerm),p2=termPos(b,'in',w.toTerm);
+  const ty=KINDS[a.kind].outs[w.fromTerm][1];
+  const ok=ty===KINDS[b.kind].ins[w.toTerm][1];
+  const d=orthPath(p1.x,p1.y,p2.x,p2.y);
+  const sel=selection.wires.has(w.id)&&!opts.export;
+  if(sel)S('path',{d,fill:'none',stroke:'#2e2c27','stroke-opacity':.3,'stroke-width':7,'stroke-linejoin':'round','pointer-events':'none'},parent);
+  S('path',{d,fill:'none',stroke:ok?T[ty].c:'#3a3833','stroke-width':ok?3:2,
+    'stroke-linejoin':'round','stroke-dasharray':ok?'none':'6 4','pointer-events':'none'},parent);
+  if(!opts.export)S('path',{d,fill:'none',stroke:'rgba(0,0,0,0)','stroke-width':13,'data-wire':w.id},parent);}
+
+function wrapText(text,wPx){const out=[];for(const raw of String(text).split('\n')){
+  let line='',wd=0;for(const ch of raw){const cw=ch.charCodeAt(0)>255?12:6.6;
+    if(wd+cw>wPx-24){out.push(line);line=ch;wd=cw;}else{line+=ch;wd+=cw;}}
+  out.push(line);}return out;}
+
+function drawNode(n,parent,opts){const k=KINDS[n.kind];
+  const g=S('g',{class:'node','data-node':n.id,transform:`translate(${n.x},${n.y})`},parent);
+  if(k.cat==='frame'){
+    S('rect',{width:n.w,height:n.h,fill:'#b7b4ae',stroke:'#494640','stroke-width':1.4},g);
+    S('rect',{x:1,y:1,width:n.w-2,height:17,fill:'rgba(255,255,255,.10)'},g);
+    const t=S('text',{x:9,y:13,'font-family':FONT_UI,'font-size':11,'font-weight':600,fill:'#292722'},g);
+    t.textContent=(n.kind==='forFrame'?'↻ For 循环':'↻ While 循环');
+    if(selection.nodes.has(n.id)&&!opts.export)
+      S('rect',{x:n.w-10.5,y:n.h-10.5,width:9,height:9,fill:'#cdcac4',stroke:'#494640','stroke-width':1,class:'handle','data-node':n.id},g);
+  }else if(k.cat==='note'){
+    S('rect',{width:n.w,height:n.h,fill:'#c3bfb8',stroke:'#494640','stroke-width':1.1,filter:'url(#nshadow)'},g);
+    S('path',{d:`M0,0 L${n.w-16},0 L${n.w},16 L${n.w},0 Z`,fill:'rgba(0,0,0,.001)'},g);
+    S('path',{d:`M${n.w-16},0 L${n.w-16},16 L${n.w},16`,fill:'none',stroke:'#494640','stroke-width':1},g);
+    S('rect',{x:0,y:0,width:4,height:n.h,fill:'#8f8c86'},g);
+    wrapText(n.props.text||'',n.w).slice(0,Math.floor((n.h-14)/16)).forEach((ln,i)=>{
+      const t=S('text',{x:12,y:20+i*16,'font-family':FONT_UI,'font-size':12,fill:'#33302a'},g);t.textContent=ln;});
+  }else{
+    S('rect',{width:n.w,height:n.h,rx:3,fill:'#cdcac4',stroke:'#494640','stroke-width':1.2,filter:'url(#nshadow)'},g);
+    if(k.cat==='fn'){
+      const gl=k.glyph;
+      const t=S('text',{x:n.w/2,y:n.h/2+(gl.length>1?-1:7),'font-family':FONT_SERIF,'font-size':gl.length>1?12:22,
+        'font-weight':600,fill:'#292722','text-anchor':'middle'},g);t.textContent=gl;
+    }else if(k.cat==='const'){
+      const t=S('text',{x:n.w/2,y:n.h/2+5.5,'font-family':'ui-monospace,Consolas,monospace','font-size':13,
+        'font-weight':600,fill:'#292722','text-anchor':'middle'},g);
+      t.textContent=n.kind==='boolConst'?(n.props.value?'真':'假'):fmtVal(n.props.value);
+    }else if(k.cat==='ctl'||k.cat==='ind'){
+      const fx=10,fy=9,fw=n.w-20,fh=n.h-19;
+      if(k.cat==='ctl'){
+        S('rect',{x:fx,y:fy,width:fw,height:fh,fill:'#dad7d1',stroke:'#8f8c86','stroke-width':1},g);
+        const ty=KINDS[n.kind].outs[0][1];
+        const t=S('text',{x:n.w/2,y:n.h/2+2,'font-family':'ui-monospace,Consolas,monospace','font-size':11,fill:'#6f6b63','text-anchor':'middle'},g);
+        t.textContent=ty==='num'?'123':(ty==='bool'?(n.props.value?'TRUE':'FALSE'):'abc');
+      }else{
+        S('rect',{x:fx,y:fy,width:fw,height:fh,fill:'#37342f',stroke:'#575349','stroke-width':1},g);
+        const ty=KINDS[n.kind].ins[0][1];
+        if(ty==='bool'){
+          S('circle',{cx:n.w/2,cy:n.h/2-2,r:9,fill:(n._val===undefined)?'#494640':(n._val?'#7aa563':'#494640'),
+            stroke:'#6e6b63','stroke-width':1},g);
+        }else{
+          const t=S('text',{x:n.w/2,y:n.h/2+2,'font-family':'ui-monospace,Consolas,monospace','font-size':11,
+            fill:'#d8d5cf','text-anchor':'middle'},g);t.textContent=fmtVal(n._val);
+        }
+      }
+    }
+  }
+  /* 端子 */
+  if(!opts.export){
+    k.ins.forEach((tm,i)=>{const p=termPos(n,'in',i);
+      const extra=(k.cat==='frame')?{width:10,height:10,x:p.x-5,y:p.y-5}:{width:9,height:9,x:p.x-4.5,y:p.y-4.5};
+      S('rect',Object.assign({class:'term','data-term':'1','data-node':n.id,'data-dir':'in','data-idx':i,
+        fill:T[tm[1]].c,stroke:'#2a2823','stroke-width':.9,rx:1},extra),g);});
+    k.outs.forEach((tm,i)=>{const p=termPos(n,'out',i);
+      S('rect',{class:'term','data-term':'1','data-node':n.id,'data-dir':'out','data-idx':i,
+        x:p.x-4.5,y:p.y-4.5,width:9,height:9,fill:T[tm[1]].c,stroke:'#2a2823','stroke-width':.9,rx:1},g);});
+    if(k.cat==='frame'){
+      if(n.kind==='forFrame'){const t=S('text',{x:n.x*0+18,y:-7,'font-family':FONT_UI,'font-size':9,fill:'#57544d','text-anchor':'middle'},g);t.textContent='N';}
+      else{const t=S('text',{x:n.w-18,y:n.h+12,'font-family':FONT_UI,'font-size':9,fill:'#57544d','text-anchor':'middle'},g);t.textContent='停';}
+    }
+  }
+  /* 标签 */
+  const lb=S('text',{x:n.w/2,y:n.h+14,'font-family':FONT_UI,'font-size':11,fill:'#292722','text-anchor':'middle',
+    stroke:'#a8a5a0','stroke-width':3,'paint-order':'stroke'},g);
+  lb.textContent=n.label||'';
+  /* 选中角标(建筑图纸风) */
+  if(selection.nodes.has(n.id)&&!opts.export){
+    const m=5,L=9,x2=n.w+m,y2=n.h+m,x1=-m,y1=-m;
+    S('path',{d:`M${x1},${y1+L} L${x1},${y1} L${x1+L},${y1} M${x2-L},${y1} L${x2},${y1} L${x2},${y1+L} M${x2},${y2-L} L${x2},${y2} L${x2-L},${y2} M${x1+L},${y2} L${x1},${y2} L${x1},${y2-L}`,
+      fill:'none',stroke:'#2e2c27','stroke-width':2,'pointer-events':'none'},g);}
+  return g;}
+
+function renderScene(){
+  gUnder.innerHTML='';gWires.innerHTML='';gNodes.innerHTML='';gTemp.innerHTML='';
+  for(const n of state.nodes)if(KINDS[n.kind].cat==='frame')drawNode(n,gUnder,{});
+  for(const w of state.wires)drawWire(w,gWires,{});
+  for(const n of state.nodes)if(KINDS[n.kind].cat!=='frame')drawNode(n,gNodes,{});
+  if(pending&&penCur){
+    const fromOut=pending.dir==='out';
+    const fx=termPos(nodeById(pending.node),pending.dir,pending.term);
+    const ty=KINDS[nodeById(pending.node).kind][pending.dir==='out'?'outs':'ins'][pending.term][1];
+    const d=fromOut?orthPath(fx.x,fx.y,penCur.x,penCur.y):orthPath(penCur.x,penCur.y,fx.x,fx.y);
+    S('path',{d,fill:'none',stroke:T[ty].c,'stroke-width':3,'stroke-opacity':.55,'stroke-dasharray':'2 4'},gTemp);}
+  syncView();updateStatus();updateRunState();autosave();}
+
+function render(){renderScene();if(selDirty){renderInspector();selDirty=false;}renderPanel();}
+
+function updateStatus(){
+  const hints={idle:'调板拖放/点击添加 · 拖端子连线 · 空白处框选 · 空格+拖动平移 · 滚轮缩放 · F5 运行 · Delete 删除',
+    wire:'连线中:点击对侧端子完成,Esc 取消',drag:'拖动中(8px 网格吸附)',pan:'平移画布',resize:'调整结构边框'};
+  $('#statusHint').textContent=hints[mode?mode.t:'idle'];}
+
+/* ================= 静态检查 / 运行 ================= */
+function inWireMap(){const m=new Map();for(const w of state.wires)m.set(w.to+':'+w.toTerm,w);return m;}
+function computeStaticIssues(){
+  const errs=[],warns=[],inW=inWireMap();
+  for(const w of state.wires){const a=nodeById(w.from),b=nodeById(w.to);if(!a||!b)continue;
+    const t1=KINDS[a.kind].outs[w.fromTerm][1],t2=KINDS[b.kind].ins[w.toTerm][1];
+    if(t1!==t2)errs.push({msg:`类型不匹配(${T[t1].n}→${T[t2].n}):「${a.label}」→「${b.label}」`,wire:w.id});}
+  for(const n of state.nodes){const k=KINDS[n.kind];
+    if(k.cat==='fn'&&k.ins.length)k.ins.forEach((t,i)=>{if(!inW.has(n.id+':'+i))
+      errs.push({msg:`「${n.label}」的输入「${t[0]}」未连接`,node:n.id});});
+    if(k.cat==='ind'&&!inW.has(n.id+':0'))
+      errs.push({msg:`指示器「${n.label}」未连接输入`,node:n.id});
+    if(n.kind==='forFrame'&&!inW.has(n.id+':0'))
+      warns.push({msg:`For 循环「${n.label}」N 未连接,将使用默认 ${n.props.n??5} 次`,node:n.id,warn:true});
+    if(n.kind==='whileFrame'&&!inW.has(n.id+':0'))
+      errs.push({msg:`While 循环「${n.label}」缺少停止条件(布尔)`,node:n.id});}
+  /* 循环依赖 */
+  const dep=new Map();
+  for(const w of state.wires){if(!dep.has(w.to))dep.set(w.to,new Set());dep.get(w.to).add(w.from);}
+  const color=new Map(),stack=[];
+  let cyc=null;
+  function dfs(id){if(cyc)return;color.set(id,1);stack.push(id);
+    for(const d of (dep.get(id)||[])){if(color.get(d)===1){cyc=stack.slice(stack.indexOf(d)).concat(d);}
+      else if(!color.has(d))dfs(d);}
+    stack.pop();color.set(id,2);}
+  for(const n of state.nodes){if(!color.has(n.id)){dfs(n.id);if(cyc)break;}}
+  if(cyc)errs.push({msg:`存在循环依赖:${cyc.map(i=>nodeById(i)?.label||i).join(' → ')}`});
+  return {errs,warns};}
+
+function updateRunState(){lastIssues=computeStaticIssues();
+  const {errs,warns}=lastIssues,el=$('#statusErr'),rb=$('#btnRun');
+  if(errs.length){el.textContent=`⚠ ${errs.length} 项错误(点击查看)`;el.className='';rb.classList.add('broken');rb.textContent='⚠ 运行';}
+  else if(warns.length){el.textContent=`${warns.length} 项提示(点击查看)`;el.className='ok';rb.classList.remove('broken');rb.textContent='▶ 运行';}
+  else{el.textContent='✓ 检查通过';el.className='ok';rb.classList.remove('broken');rb.textContent='▶ 运行';}}
+
+function runProgram(){
+  const {errs,warns}=computeStaticIssues();
+  if(errs.length){showErrList(errs.concat(warns));return;}
+  const inW=inWireMap();
+  const vals=new Map(),visiting=new Set();let rtErr=null;
+  /* 几何归属:节点属于包含它的最小结构框 */
+  const frames=state.nodes.filter(n=>KINDS[n.kind].cat==='frame')
+    .sort((a,b)=>b.w*b.h-a.w*a.h);
+  const childOf=new Map();
+  for(const f of frames)for(const n of state.nodes){
+    if(n.id===f.id)continue;
+    const cx=n.x+n.w/2,cy=n.y+n.h/2;
+    if(cx>f.x&&cx<f.x+f.w&&cy>f.y&&cy<f.y+f.h)childOf.set(n.id,f.id);}
+  function subtreeIds(fid){const out=[];(function walk(id){
+    for(const n of state.nodes)if(childOf.get(n.id)===id){out.push(n.id);
+      if(KINDS[n.kind].cat==='frame')walk(n.id);}})(fid);return out;}
+  function inputValue(nodeId,i){const w=inW.get(nodeId+':'+i);
+    if(!w){rtErr={msg:`「${nodeById(nodeId).label}」输入未连接`,node:nodeId};throw rtErr;}
+    return visit(w.from);}
+  function visit(id){if(rtErr!==null&&rtErr!==undefined)return null;
+    if(vals.has(id))return vals.get(id);
+    if(visiting.has(id)){rtErr={msg:`循环依赖涉及「${nodeById(id)?.label||id}」`};return null;}
+    visiting.add(id);
+    const n=nodeById(id),k=KINDS[n.kind];let v=null;
+    try{
+      if(k.cat==='const'||k.cat==='ctl')v=n.props.value;
+      else if(k.cat==='fn'){
+        if(n.kind==='rand')v=Math.random();
+        else{const args=k.ins.map((t,i)=>inputValue(n.id,i));
+          v=k.fn.apply(null,args);}}
+      else if(k.cat==='ind')v=inputValue(n.id,0);
+      else if(k.cat==='frame')v=evalFrame(n);
+    }catch(err){if(err&&err.msg&&!rtErr)rtErr={msg:`「${n.label}」:${err.msg}`,node:n.id};v=null;}
+    visiting.delete(id);vals.set(id,v);return v;}
+  function evalFrame(f){
+    const kids=state.nodes.filter(x=>childOf.get(x.id)===f.id);
+    const clear=()=>subtreeIds(f.id).forEach(i=>vals.delete(i));
+    if(f.kind==='forFrame'){
+      let N=inW.has(f.id+':0')?Math.floor(visit(inW.get(f.id+':0').from)):(f.props.n??5);
+      if(!(N>=0&&N<=1e6)){rtErr={msg:`For 循环「${f.label}」次数无效:${N}`,node:f.id};return null;}
+      for(let i=0;i<N&&!rtErr;i++){clear();kids.forEach(x=>visit(x.id));}
+      if(!rtErr){clear();kids.forEach(x=>visit(x.id));}
+    }else{
+      let cnt=0;
+      while(true){clear();kids.forEach(x=>visit(x.id));
+        const stop=inW.has(f.id+':0')?!!visit(inW.get(f.id+':0').from):false;
+        if(rtErr)break;
+        if(stop)break;
+        if(++cnt>10000){rtErr={msg:`While 循环「${f.label}」超过 10000 次迭代`,node:f.id};break;}}
+    }
+    return null;}
+  try{state.nodes.forEach(n=>visit(n.id));}catch(e){}
+  if(rtErr){showErrList([rtErr]);return;}
+  state.nodes.forEach(n=>{if(KINDS[n.kind].cat==='ind'){n._val=vals.get(n.id);n._flash=true;}});
+  renderScene();renderPanel();
+  setTimeout(()=>{state.nodes.forEach(n=>delete n._flash);renderScene();renderPanel();},620);
+  toast('运行完成 —— 结果已写入指示器');}
+
+function showErrList(items){
+  const rows=items.map((it,i)=>`<button class="errrow ${it.warn?'warn':''}" data-gi="${i}">${it.warn?'◐':'✖'} ${esc(it.msg)}</button>`).join('');
+  showModal({title:'错误列表',bodyHTML:items.length?`<div id="errRows">${rows}</div>`:'<p>没有问题。</p>',
+    buttons:[{label:'关闭'}],onOpen(box){box.querySelectorAll('[data-gi]').forEach(b=>b.addEventListener('click',()=>{
+      const it=items[+b.dataset.gi];closeModal();
+      if(it.node){const n=nodeById(it.node);if(n){selection.nodes.clear();selection.wires.clear();selection.nodes.add(n.id);selDirty=true;
+        centerOn(n);render();renderPanel();return;}}
+      if(it.wire){selection.nodes.clear();selection.wires.clear();selection.wires.add(it.wire);selDirty=true;render();renderPanel();}}));}});}
+
+function centerOn(n){const r=$('#canvasWrap').getBoundingClientRect();
+  const k=clamp(view.k,.4,2);
+  view.k=k;view.x=r.width/2-(n.x+n.w/2)*k;view.y=r.height/2-(n.y+n.h/2)*k;}
+
+/* ================= 交互 ================= */
+function toWorld(cx,cy){const r=svg.getBoundingClientRect();
+  return {x:(cx-r.left-view.x)/view.k,y:(cy-r.top-view.y)/view.k};}
+
+function clearCompat(){svg.querySelectorAll('.term.compat').forEach(t=>t.classList.remove('compat'));}
+function startWire(termEl){
+  const dir=termEl.dataset.dir,idx=+termEl.dataset.idx,node=termEl.dataset.node;
+  if(dir==='in'){const ex=wireInto(node,idx);
+    if(ex){snapshot();state.wires=state.wires.filter(w=>w!==ex);
+      pending={node:ex.from,term:ex.fromTerm,dir:'out'};renderScene();return;}}
+  pending={node,term:idx,dir};}
+
+function tryConnect(el){const b={node:el.dataset.node,dir:el.dataset.dir,idx:+el.dataset.idx};
+  if(b.dir===pending.dir)return false;
+  const out=pending.dir==='out'?pending:b, inp=pending.dir==='out'?b:pending;
+  if(out.node===inp.node)return false;
+  snapshot();
+  state.wires=state.wires.filter(w=>!(w.to===inp.node&&w.toTerm===inp.term));
+  if(state.wires.some(w=>w.from===out.node&&w.fromTerm===out.term&&w.to===inp.node&&w.toTerm===inp.term)){pending=null;return true;}
+  state.wires.push({id:'w'+(state.seq++),from:out.node,fromTerm:out.term,to:inp.node,toTerm:inp.term});
+  pending=null;return true;}
+
+svg.addEventListener('pointerdown',e=>{
+  if(e.button===1||spaceHeld){mode={t:'pan',sx:e.clientX,sy:e.clientY,ox:view.x,oy:view.y};
+    svg.setPointerCapture(e.pointerId);svg.style.cursor='grabbing';updateStatus();e.preventDefault();return;}
+  if(e.button!==0)return;
+  const t=e.target;
+  const termEl=t.closest?t.closest('[data-term]'):null;
+  if(termEl){startWire(termEl);mode={t:'wire'};svg.setPointerCapture(e.pointerId);updateStatus();e.preventDefault();return;}
+  if(t.classList&&t.classList.contains('handle')){
+    const n=nodeById(t.dataset.node);
+    mode={t:'resize',id:n.id,sx:e.clientX,sy:e.clientY,w0:n.w,h0:n.h,snapped:false};
+    svg.setPointerCapture(e.pointerId);updateStatus();e.preventDefault();return;}
+  const nodeEl=t.closest?t.closest('g.node'):null;
+  if(nodeEl){const id=nodeEl.dataset.node;
+    if(!selection.nodes.has(id)){
+      if(!e.shiftKey){selection.nodes.clear();selection.wires.clear();}
+      selection.nodes.add(id);selDirty=true;}
+    else if(e.shiftKey){selection.nodes.delete(id);selDirty=true;render();return;}
+    const list=[...selection.nodes].map(i=>({n:nodeById(i),x0:nodeById(i).x,y0:nodeById(i).y}));
+    mode={t:'drag',sx:e.clientX,sy:e.clientY,list,snapped:false};
+    svg.setPointerCapture(e.pointerId);render();e.preventDefault();return;}
+  const wireEl=t.closest?t.closest('[data-wire]'):null;
+  if(wireEl){const id=wireEl.dataset.wire;
+    if(!e.shiftKey){selection.nodes.clear();selection.wires.clear();selection.wires.add(id);}
+    else selection.wires.has(id)?selection.wires.delete(id):selection.wires.add(id);
+    selDirty=true;render();e.preventDefault();return;}
+  /* 空白处:开始框选 */
+  const p=toWorld(e.clientX,e.clientY);
+  marquee={x0:p.x,y0:p.y,x1:p.x,y1:p.y,add:e.shiftKey,base:new Set(selection.nodes)};
+  if(!e.shiftKey&&(selection.nodes.size||selection.wires.size)){
+    selection.nodes.clear();selection.wires.clear();selDirty=true;render();}
+  svg.setPointerCapture(e.pointerId);e.preventDefault();});
+
+svg.addEventListener('pointermove',e=>{
+  const w=toWorld(e.clientX,e.clientY);
+  $('#statusXY').textContent=`x ${Math.round(w.x)}, y ${Math.round(w.y)}`;
+  if(marquee){marquee.x1=w.x;marquee.y1=w.y;drawMarquee();return;}
+  if(!mode)return;
+  if(mode.t==='pan'){view.x=mode.ox+(e.clientX-mode.sx);view.y=mode.oy+(e.clientY-mode.sy);renderScene();return;}
+  if(mode.t==='drag'){
+    if(!mode.snapped){if(Math.hypot(e.clientX-mode.sx,e.clientY-mode.sy)<3)return;
+      snapshot();mode.snapped=true;}
+    for(const g of mode.list){if(!g.n)continue;
+      g.n.x=snap8(g.x0+(e.clientX-mode.sx)/view.k);
+      g.n.y=snap8(g.y0+(e.clientY-mode.sy)/view.k);}
+    renderScene();return;}
+  if(mode.t==='resize'){const n=nodeById(mode.id);if(!n)return;
+    if(!mode.snapped){snapshot();mode.snapped=true;}
+    n.w=Math.max(snap8(mode.w0+(e.clientX-mode.sx)/view.k),KINDS[n.kind].cat==='frame'?120:40);
+    n.h=Math.max(snap8(mode.h0+(e.clientY-mode.sy)/view.k),KINDS[n.kind].cat==='frame'?90:40);
+    renderScene();return;}
+  if(mode.t==='wire'){penCur=w;
+    clearCompat();
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    const termEl=el&&el.closest?el.closest('[data-term]'):null;
+    if(termEl&&termEl.dataset.dir!==pending.dir)termEl.classList.add('compat');
+    renderScene();}});
+
+function drawMarquee(){
+  gTemp.innerHTML='';
+  if(!marquee)return;
+  const x=Math.min(marquee.x0,marquee.x1),y=Math.min(marquee.y0,marquee.y1);
+  const w=Math.abs(marquee.x1-marquee.x0),h=Math.abs(marquee.y1-marquee.y0);
+  S('rect',{x,y,width:w,height:h,fill:'rgba(46,44,39,.07)',stroke:'#2e2c27','stroke-width':1/view.k,
+    'stroke-dasharray':`${4/view.k} ${3/view.k}`,'pointer-events':'none'},gTemp);}
+function finishMarquee(){
+  if(!marquee)return;
+  const m=marquee;marquee=null;gTemp.innerHTML='';
+  const x1=Math.min(m.x0,m.x1),x2=Math.max(m.x0,m.x1);
+  const y1=Math.min(m.y0,m.y1),y2=Math.max(m.y0,m.y1);
+  if(x2-x1<4&&y2-y1<4){renderScene();return;}
+  const hit=new Set(m.add?m.base:[]);
+  for(const n of state.nodes){
+    const cx=n.x+n.w/2,cy=n.y+n.h/2;
+    if(cx>=x1&&cx<=x2&&cy>=y1&&cy<=y2)hit.add(n.id);}
+  selection.nodes=hit;selection.wires.clear();selDirty=true;render();}
+
+svg.addEventListener('pointerup',e=>{
+  if(marquee){finishMarquee();return;}
+  if(mode&&mode.t==='wire'&&pending){
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    const termEl=el&&el.closest?el.closest('[data-term]'):null;
+    if(termEl)tryConnect(termEl);else pending=null;
+    clearCompat();}
+  mode=null;svg.style.cursor=spaceHeld?'grab':'default';render();});
+
+svg.addEventListener('wheel',e=>{e.preventDefault();
+  const r=svg.getBoundingClientRect(),sx=e.clientX-r.left,sy=e.clientY-r.top;
+  const w=toWorld(e.clientX,e.clientY);
+  view.k=clamp(view.k*(e.deltaY<0?1.12:1/1.12),.2,5);
+  view.x=sx-w.x*view.k;view.y=sy-w.y*view.k;renderScene();},{passive:false});
+
+svg.addEventListener('dblclick',e=>{
+  const nodeEl=e.target.closest?e.target.closest('g.node'):null;if(!nodeEl)return;
+  const n=nodeById(nodeEl.dataset.node);if(!n)return;
+  if(!selection.nodes.has(n.id)){selection.nodes.clear();selection.wires.clear();selection.nodes.add(n.id);selDirty=true;}
+  if(n.kind==='boolConst'){snapshot();n.props.value=!n.props.value;render();return;}
+  render();const i=$('#inspector').querySelector('input,textarea');if(i){i.focus();if(i.select)i.select();}});
+
+window.addEventListener('keydown',e=>{
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea'||e.target.isContentEditable)return;
+  if(e.code==='Space'){spaceHeld=true;if(!mode)svg.style.cursor='grab';e.preventDefault();return;}
+  const ctrl=e.ctrlKey||e.metaKey,key=(e.key||'').toLowerCase();
+  if(e.key==='F5'){e.preventDefault();runProgram();}
+  else if(ctrl&&key==='a'){e.preventDefault();selection.nodes=new Set(state.nodes.map(n=>n.id));
+    selection.wires=new Set(state.wires.map(w=>w.id));selDirty=true;render();toast('已全选 '+state.nodes.length+' 个节点');}
+  else if(ctrl&&key==='z'){e.preventDefault();e.shiftKey?redo():undo();}
+  else if(ctrl&&key==='y'){e.preventDefault();redo();}
+  else if(ctrl&&key==='d'){e.preventDefault();duplicateSel();}
+  else if(ctrl&&key==='s'){e.preventDefault();saveJson();}
+  else if(ctrl&&key==='o'){e.preventDefault();$('#fileInput').click();}
+  else if(e.key==='Escape'){pending=null;clearCompat();closeModal();renderScene();}
+  else if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSelection();}});
+window.addEventListener('keyup',e=>{if(e.code==='Space'){spaceHeld=false;if(!mode)svg.style.cursor='default';}});
+
+function deleteSelection(){if(!selection.nodes.size&&!selection.wires.size)return;
+  snapshot();
+  state.wires=state.wires.filter(w=>!selection.wires.has(w.id)&&!selection.nodes.has(w.from)&&!selection.nodes.has(w.to));
+  state.nodes=state.nodes.filter(n=>!selection.nodes.has(n.id));
+  selection.nodes.clear();selection.wires.clear();selDirty=true;render();renderPanel();
+  toast('已删除选中对象');}
+function duplicateSel(){const ids=[...selection.nodes];if(!ids.length)return;
+  snapshot();const map={};const news=[];
+  for(const id of ids){const src=nodeById(id);if(!src)continue;
+    const c=structuredClone(src);delete c._val;delete c._flash;
+    c.id='n'+(state.seq++);c.x+=24;c.y+=24;map[id]=c.id;news.push(c);}
+  state.nodes.push(...news);
+  for(const w of state.wires)if(map[w.from]&&map[w.to])
+    state.wires.push({id:'w'+(state.seq++),from:map[w.from],fromTerm:w.fromTerm,to:map[w.to],toTerm:w.toTerm});
+  selection.nodes=new Set(news.map(n=>n.id));selection.wires.clear();selDirty=true;render();renderPanel();}
+
+/* 缩放控件 */
+$('#zIn').addEventListener('click',()=>zoomAtCenter(1.25));
+$('#zOut').addEventListener('click',()=>zoomAtCenter(1/1.25));
+$('#zoomPct').addEventListener('click',()=>{view.k=1;renderScene();});
+$('#zFit').addEventListener('click',fitView);
+function zoomAtCenter(f){const r=$('#canvasWrap').getBoundingClientRect();
+  const cx=r.width/2,cy=r.height/2,w={x:(cx-view.x)/view.k,y:(cy-view.y)/view.k};
+  view.k=clamp(view.k*f,.2,5);view.x=cx-w.x*view.k;view.y=cy-w.y*view.k;renderScene();}
+function fitView(){const ns=state.nodes;if(!ns.length){view={x:40,y:40,k:1};renderScene();return;}
+  let x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;
+  for(const n of ns){x1=Math.min(x1,n.x);y1=Math.min(y1,n.y);x2=Math.max(x2,n.x+n.w);y2=Math.max(y2,n.y+n.h+18);}
+  const r=$('#canvasWrap').getBoundingClientRect(),pad=60;
+  const k=clamp(Math.min((r.width-pad*2)/(x2-x1),(r.height-pad*2)/(y2-y1)),.2,1.6);
+  view.k=k;view.x=(r.width-(x1+x2)*k)/2;view.y=(r.height-(y1+y2)*k)/2;renderScene();}
+
+/* ================= 调板 ================= */
+function buildPalette(){const pal=$('#palette');
+  for(const [gname,ks] of PALETTE){const g=document.createElement('div');g.className='pgroup';
+    const h=document.createElement('h3');h.textContent=gname;g.appendChild(h);
+    for(const kind of ks){const k=KINDS[kind];
+      const b=document.createElement('button');b.className='pitem';b.dataset.kind=kind;
+      const [gl,cls]=PALETTE_GLYPH[kind]||[k.glyph||'·',''];
+      b.innerHTML=`<span class="glyph ${cls}">${esc(k.cat==='fn'?k.glyph:gl)}</span><span>${esc(k.label)}</span>`;
+      b.title=k.label+(k.cat==='fn'?(k.ins.length?`(${k.ins.map(i=>T[i[1]].n).join(',')}→${k.outs.map(o=>T[o[1]].n).join(',')})`:''):'');
+      g.appendChild(b);}
+    pal.appendChild(g);}}
+(function(){let ghost=null,start=null,pendingKind=null;
+  $('#palette').addEventListener('pointerdown',e=>{const it=e.target.closest('.pitem');if(!it)return;
+    pendingKind=it.dataset.kind;start={x:e.clientX,y:e.clientY};e.preventDefault();});
+  window.addEventListener('pointermove',e=>{if(!pendingKind)return;
+    if(!ghost&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>6){
+      ghost=document.createElement('div');ghost.className='ghost';
+      ghost.textContent=KINDS[pendingKind].label;document.body.appendChild(ghost);}
+    if(ghost){ghost.style.left=(e.clientX+12)+'px';ghost.style.top=(e.clientY+12)+'px';}});
+  window.addEventListener('pointerup',e=>{if(!pendingKind)return;
+    const kind=pendingKind;pendingKind=null;
+    if(ghost){ghost.remove();ghost=null;
+      const r=$('#canvasWrap').getBoundingClientRect();
+      if(e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom&&currentTab==='diagram'){
+        const w=toWorld(e.clientX,e.clientY);snapshot();
+        const n=addNode(kind,w.x,w.y);selection.nodes.clear();selection.wires.clear();selection.nodes.add(n.id);
+        selDirty=true;render();renderPanel();}}
+    else{const r=$('#canvasWrap').getBoundingClientRect();
+      snapshot();const n=addNode(kind,(r.width/2-view.x)/view.k+Math.random()*40-20,(r.height/2-view.y)/view.k+Math.random()*40-20);
+      selection.nodes.clear();selection.wires.clear();selection.nodes.add(n.id);selDirty=true;render();renderPanel();}});})();
+
+/* ================= 检查器 / 前面板 ================= */
+const insp=$('#inspector');
+function fld(label,control){const d=document.createElement('div');d.className='fld';
+  const l=document.createElement('label');l.textContent=label;d.appendChild(l);d.appendChild(control);return d;}
+function makeValueEditor(n,key){
+  const k=KINDS[n.kind];let c;
+  if(typeof (key==='value'?k.def:n.props.n)==='boolean'||n.kind==='boolCtl'||n.kind==='boolConst'){
+    c=document.createElement('label');c.style.cssText='display:flex;gap:7px;align-items:center;font-size:12px;color:var(--ink)';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!n.props.value;
+    cb.addEventListener('change',()=>{snapshotOnce(c);n.props.value=cb.checked;renderScene();renderPanel();});
+    c.appendChild(cb);c.appendChild(document.createTextNode('值为真'));return c;}
+  if(n.kind==='numCtl'||n.kind==='numConst'){
+    c=document.createElement('input');c.type='number';c.step='any';c.value=n.props.value;
+    c.addEventListener('input',()=>{snapshotOnce(c);const v=parseFloat(c.value);n.props.value=isNaN(v)?0:v;renderScene();});
+    return c;}
+  c=document.createElement('input');c.type='text';c.value=n.props.value;
+  c.addEventListener('input',()=>{snapshotOnce(c);n.props.value=c.value;renderScene();});
+  return c;}
+let _snapEl=null;
+function snapshotOnce(el){if(_snapEl!==el){snapshot();_snapEl=el;}}
+
+function renderInspector(){insp.innerHTML='';_snapEl=null;
+  const selN=[...selection.nodes].map(nodeById).filter(Boolean), selW=[...selection.wires];
+  if(selN.length===1&&!selW.length){const n=selN[0],k=KINDS[n.kind];
+    const h=document.createElement('h4');h.textContent='属性 · '+k.label;insp.appendChild(h);
+    const name=document.createElement('input');name.type='text';name.value=n.label;
+    name.addEventListener('input',()=>{snapshotOnce(name);n.label=name.value;renderScene();renderPanel();});
+    insp.appendChild(fld('标签',name));
+    if(k.ins.length||k.outs.length){const box=document.createElement('div');
+      k.ins.forEach(t=>box.insertAdjacentHTML('beforeend',`<span class="chip">入 ${esc(t[0])} · ${T[t[1]].n}</span>`));
+      k.outs.forEach(t=>box.insertAdjacentHTML('beforeend',`<span class="chip">出 ${esc(t[0])} · ${T[t[1]].n}</span>`));
+      insp.appendChild(fld('端子',box));}
+    if(k.cat==='ctl'||k.cat==='const')insp.appendChild(fld(k.cat==='ctl'?'默认值(运行输入)':'值',makeValueEditor(n,'value')));
+    if(k.cat==='ind'){const d=document.createElement('div');d.className='fp-ind';d.style.minHeight='28px';
+      d.textContent=fmtVal(n._val);insp.appendChild(fld('当前运行值',d));}
+    if(n.kind==='forFrame'){const c=document.createElement('input');c.type='number';c.step=1;c.min=0;c.value=n.props.n??5;
+      c.addEventListener('input',()=>{snapshotOnce(c);const v=parseInt(c.value);n.props.n=isNaN(v)?5:Math.max(0,v);renderScene();});
+      insp.appendChild(fld('N(端子未接线时的循环次数)',c));}
+    if(n.kind==='note'){const c=document.createElement('textarea');c.value=n.props.text||'';
+      c.addEventListener('input',()=>{snapshotOnce(c);n.props.text=c.value;renderScene();});
+      insp.appendChild(fld('内容',c));}
+    const row=document.createElement('div');row.className='btnrow';
+    const bd=document.createElement('button');bd.className='btn';bd.textContent='复制';
+    bd.addEventListener('click',()=>{selection.wires.clear();duplicateSel();});
+    const bx=document.createElement('button');bx.className='btn';bx.textContent='删除';
+    bx.addEventListener('click',deleteSelection);
+    row.appendChild(bd);row.appendChild(bx);insp.appendChild(row);
+    return;}
+  if(selW.length===1&&!selN.length){const w=state.wires.find(x=>x.id===selW[0]);if(!w)return;
+    const a=nodeById(w.from),b=nodeById(w.to);
+    const h=document.createElement('h4');h.textContent='连线';insp.appendChild(h);
+    const t1=KINDS[a.kind].outs[w.fromTerm][1],t2=KINDS[b.kind].ins[w.toTerm][1];
+    insp.insertAdjacentHTML('beforeend',
+      `<div class="kv"><span>来源</span><b>${esc(a.label)}</b></div>
+       <div class="kv"><span>目标</span><b>${esc(b.label)}</b></div>
+       <div class="kv"><span>类型</span><b style="color:${t1===t2?T[t1].c:'#8a4a3a'}">${T[t1].n} → ${T[t2].n}${t1===t2?'':'(不匹配)'}</b></div>`);
+    const row=document.createElement('div');row.className='btnrow';
+    const bx=document.createElement('button');bx.className='btn';bx.textContent='删除连线';
+    bx.addEventListener('click',deleteSelection);row.appendChild(bx);insp.appendChild(row);return;}
+  if(selN.length||selW.length){insp.insertAdjacentHTML('beforeend',`<h4>多选</h4>
+    <div class="kv"><span>选中对象</span><b>${selN.length+selW.length} 个</b></div>`);
+    const row=document.createElement('div');row.className='btnrow';
+    const bd=document.createElement('button');bd.className='btn';bd.textContent='复制';
+    bd.addEventListener('click',()=>{selection.wires.clear();duplicateSel();});
+    const bx=document.createElement('button');bx.className='btn';bx.textContent='删除';
+    bx.addEventListener('click',deleteSelection);
+    row.appendChild(bd);row.appendChild(bx);insp.appendChild(row);return;}
+  insp.insertAdjacentHTML('beforeend',`<h4>工程</h4>
+    <div class="kv"><span>节点</span><b>${state.nodes.length}</b></div>
+    <div class="kv"><span>连线</span><b>${state.wires.length}</b></div>
+    <div class="kv"><span>来源</span><b>${esc(state.meta.source)}</b></div>
+    ${state.meta.labview?`<div class="kv"><span>LabVIEW</span><b>${esc(state.meta.labview)}</b></div>`:''}
+    <h4>操作要点</h4>
+    <div class="hintlist">
+      从左侧调板<em>拖放</em>或<em>点击</em>添加节点<br>
+      拖动彩色<em>端子</em>到对侧端子完成连线<br>
+      <em>空格</em>+拖动平移,<em>滚轮</em>缩放<br>
+      <em>Delete</em> 删除,<em>Ctrl+Z/Y</em> 撤销重做<br>
+      <em>Ctrl+D</em> 复制,<em>Ctrl+A</em> 全选 / 空白处框选<br>
+      <em>Ctrl+S</em> 保存工程,<em>F5</em> 运行<br>
+      双击<em>真假常数</em>快速取反<br>
+      结构框右下角可<em>拉伸</em>,按几何包含迭代
+    </div>`);}
+
+function renderPanel(){const grid=$('#fpGrid');if(!grid)return;grid.innerHTML='';
+  const items=state.nodes.filter(n=>KINDS[n.kind].cat==='ctl'||KINDS[n.kind].cat==='ind');
+  if(!items.length){grid.innerHTML='<div class="fp-empty">前面板暂无控件或指示器。<br>在「程序框图」中添加 数值控件 / 布尔指示器 等,它们会自动出现在这里 —— 就像 LabVIEW 一样。</div>';return;}
+  for(const n of items){
+    const w=document.createElement('div');w.className='fpw fp';
+    const lb=document.createElement('label');lb.textContent=n.label;w.appendChild(lb);
+    const k=KINDS[n.kind];
+    if(k.cat==='ctl'){
+      if(n.kind==='boolCtl'){const led=document.createElement('div');
+        led.className='led'+(n.props.value?' on':'');led.title='点击切换';
+        led.addEventListener('click',()=>{snapshotOnce(led);n.props.value=!n.props.value;renderPanel();renderScene();});
+        w.appendChild(led);}
+      else{const c=document.createElement('input');
+        c.type=n.kind==='numCtl'?'number':'text';c.step='any';c.value=n.props.value;
+        c.addEventListener('input',()=>{snapshotOnce(c);
+          if(n.kind==='numCtl'){const v=parseFloat(c.value);n.props.value=isNaN(v)?0:v;}
+          else n.props.value=c.value;renderScene();});
+        w.appendChild(c);}}
+    else{
+      const d=document.createElement('div');
+      if(n.kind==='boolInd'){d.className='led'+(n._val?' on':'')+(n._flash?' flash':'');d.style.cursor='default';}
+      else{d.className='fp-ind'+(n._flash?' flash':'');d.textContent=fmtVal(n._val);}
+      w.appendChild(d);}
+    grid.appendChild(w);}}
+
+/* 标签页 */
+let currentTab='diagram';
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  currentTab=t.dataset.tab;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  $('#diagram').style.display=currentTab==='diagram'?'block':'none';
+  $('#zoomCtl').style.display=currentTab==='diagram'?'flex':'none';
+  $('#fpView').style.display=currentTab==='panel'?'block':'none';
+  $('#tabHint').textContent=currentTab==='diagram'?'拖动端子连线 · 滚轮缩放 · 空格拖动平移':'前面板:编辑控件值,运行后查看指示器';
+  if(currentTab==='panel')renderPanel();}));
+
+/* ============ VI 二进制深挖:RSRC 容器(依 pylabview 逆向布局)+ zlib 解压 + 堆文本提取 ============ */
+const rd4b=(b,o)=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);
+function tryTextBytes(b){
+  let hasHi=false;
+  for(let i=0;i<b.length;i++){const c=b[i];if(c<0x20||c===0x7f)return null;if(c>=0x80)hasHi=true;}
+  if(!hasHi)return String.fromCharCode.apply(null,b);
+  try{const s=new TextDecoder('gbk',{fatal:true}).decode(b);
+    if(/[\u4e00-\u9fff]/.test(s))return s;}catch(e){}
+  return null;}
+function extractLenPrefixed(b,little){
+  const out=[],dv=new DataView(b.buffer,b.byteOffset,b.byteLength);let o=0;
+  while(o+4<=b.length){
+    const len=little?dv.getUint32(o,true):dv.getUint32(o);
+    if(len>=3&&len<=256&&o+4+len<=b.length){
+      const s=tryTextBytes(b.subarray(o+4,o+4+len));
+      if(s){out.push(s);o+=4+len;continue;}}
+    o++;}
+  return out;}
+function extractTexts(bytes){
+  if(bytes.length>2*1024*1024)return[];
+  const acc=new Set();
+  const push=s=>{const t=s.trim();if(t.length>=3&&t.length<=200)acc.add(t);};
+  extractLenPrefixed(bytes,false).forEach(push);
+  extractLenPrefixed(bytes,true).forEach(push);
+  let latin='';try{latin=new TextDecoder('latin1').decode(bytes);}catch(e){}
+  for(const m of latin.matchAll(/[A-Za-z0-9_\u4e00-\u9fff][\x20-\x7e\u4e00-\u9fff]{4,}/g))push(m[0]);
+  const drop=new Set(['BDHb','FPHb','BDHP','FPHp','FPHB','LIvi','PTH0','VICD','MUID','TITL','DFDS','LVAL','zlib','pako']);
+  return [...acc].filter(s=>!drop.has(s)&&!/^(.)\1+$/.test(s)).slice(0,1500);}
+function classifyStrings(list){
+  const subvi=[],labels=[];
+  for(const s of list){
+    if(/\.(vi|vit|vim|ctl|llb|lvlib|lvlibp|lvclass|ctt|mnu)(["'\s]|$)|^\\\\?[\w.\- ]+\\\w/i.test(s))subvi.push(s);
+    else labels.push(s);}
+  return {subvi,labels};}
+function decodeSection(u8,dv,pos,size){
+  const rawSize=size;
+  if(size>=8){
+    const f4=rd4b(u8,pos),zsz=dv.getUint32(pos);
+    if(!/^[\x20-\x7e]{4}$/.test(f4)&&u8[pos+4]===0x78&&zsz>0&&zsz<0x4000000){
+      try{const out=pako.inflate(u8.subarray(pos+4,pos+size));
+        if(out&&out.length===zsz)return{coding:'ZLIB',data:out,usize:zsz,rawSize};}catch(e){}}}
+  return{coding:'RAW',data:u8.subarray(pos,pos+size),usize:size,rawSize};}
+function parseVi(buf,name){
+  const u8=new Uint8Array(buf),dv=new DataView(buf);
+  const u32=o=>dv.getUint32(o);
+  const rd4=o=>rd4b(u8,o);
+  const res={name,size:u8.length,ok:false,note:'',fmtver:0,type:'',creator:'',
+    version:null,versionSrc:'',sections:[],textAll:[],strs:{subvi:[],labels:[]},strings:[]};
+  if(rd4(0)!=='RSRC'||!((u8[4]===0x0d&&u8[5]===0x0a)||(u8[4]===0&&u8[5]===0))){
+    res.note='不是 RSRC 容器(LabVIEW 4+ 的 .vi 应以 RSRC 开头)。';return res;}
+  res.ok=true;
+  res.fmtver=(u8[6]<<8)|u8[7];
+  res.type=rd4(8);res.creator=rd4(12);
+  const bcd=b=>((b>>4)*10+(b&15));
+  const dataOfs=u32(24),dataSize=u32(28);
+  /* 链式头:沿 info_offset 走到指向自身的头,其后 32B 起为目录 */
+  let last=0,cur=u32(16),guard=0;
+  while(cur>last&&cur+32<=u8.length&&guard++<8){last=cur;const nx=u32(cur+16);if(nx<=cur)break;cur=nx;}
+  if(last>0){const c2=rd4(last+12);
+    if(c2!=='LBVW'&&c2!=='ResC'&&c2!=='Doug'){
+      const v=[u8[last+12],u8[last+13],u8[last+14]].map(bcd);
+      if(v[0]>=4&&v[0]<=30){res.version=v.join('.');res.versionSrc='头部 BCD';}}}
+  const dirAt=last+32,blkAt=last+52,bio=u32(dirAt+12);
+  const secsAgg=[];
+  try{
+    if(u32(dirAt+8)!==32)throw new Error('目录校验字不符');
+    const n=u32(blkAt);
+    if(n>4095)throw new Error('类型数超限');
+    for(let t=0;t<=n;t++){
+      const p=blkAt+4+t*12;
+      if(p+12>u8.length)break;
+      const code=rd4(p),count=u32(p+4),off=u32(p+8);
+      if(!/^[\x20-\x7e]{4}$/.test(code)||count>65535)continue;
+      const sa=last+bio+off;
+      if(sa<blkAt||sa+count*20>u8.length)continue;
+      const decs=[];let heapFmt='';
+      for(let i=0;i<=count;i++){
+        const q=sa+i*20;
+        const dp=dataOfs+u32(q+12);
+        if(dp+4>u8.length)continue;
+        const sz=u32(dp);
+        if(sz>u8.length-dp-4)continue;
+        const sec=decodeSection(u8,dv,dp+4,sz);
+        if(!heapFmt&&sec.data.length>=4){const h=rd4b(sec.data,0);
+          if(/^(BDH|FPH|LIvi|DFDS|VICD)/.test(h))heapFmt=h;}
+        decs.push(sec);
+        if(sec.data.length&&(code.startsWith('BD')||code.startsWith('FP')||
+            ['LIvi','DFDS','VICD','vers','TITL','MUID'].includes(code)||sec.coding==='ZLIB'))
+          extractTexts(sec.data).forEach(s=>res.textAll.push(s));}
+      if(decs.length)secsAgg.push({code,decs,heapFmt});}
+  }catch(e){res.note+=' 区块目录解析失败('+e.message+'),仅显示文件头信息。';}
+  res.sections=secsAgg;
+  if(!res.textAll.length){extractTexts(u8).forEach(s=>res.textAll.push(s));}
+  res.textAll=[...new Set(res.textAll)].slice(0,1500);
+  res.strs=classifyStrings(res.textAll);
+  const vs=secsAgg.find(s=>s.code==='vers');
+  if(vs){try{const t=new TextDecoder('latin1').decode(vs.decs[0].data).trim();
+    const m=t.match(/\d{1,2}\.\d{1,2}/);
+    if(m&&!res.version){res.version=m[0];res.versionSrc='vers 区块';}}catch(e){}}
+  try{const s=new TextDecoder('latin1').decode(u8);
+    res.strings=[...new Set([...s.matchAll(/LabVIEW[ ]?[0-9][0-9a-zA-Z.]{0,8}/g)].map(m=>m[0]))].slice(0,6);}catch(e){}
+  return res;}
+
+function showViImport(res){
+  const fsize=(n)=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';
+  const secRows=res.sections.length?res.sections.map(s=>{
+    const tot=s.decs.reduce((a,d)=>a+d.rawSize,0);
+    const usz=s.decs.reduce((a,d)=>a+(d.usize||d.rawSize),0);
+    const zl=s.decs.some(d=>d.coding==='ZLIB');
+    return `<tr><td>${esc(s.code)}</td><td>${s.decs.length}</td><td>${zl?'zlib':'—'}</td>`+
+      `<td>${fsize(usz)}${usz!==tot?' <span style="color:var(--ink-3)">'+fsize(tot)+'</span>':''}</td><td>${esc(s.heapFmt||'')}</td></tr>`;
+  }).join(''):'<tr><td colspan="5" style="color:var(--ink-3)">未解析出区块目录 —— 该文件可能使用了未知布局,仅展示文件头与全文文本扫描结果。</td></tr>';
+  const list=(arr)=>arr.length?`<div class="xlist">${arr.slice(0,60).map(s=>`<div>${esc(s)}</div>`).join('')}`+
+    (arr.length>60?`<div style="color:var(--ink-3)">… 共 ${arr.length} 条</div>`:'')+'</div>'
+    :'<p style="color:var(--ink-3);margin:4px 0 10px">(无)</p>';
+  const body=`
+   <div class="kv"><span>文件</span><b>${esc(res.name)}</b></div>
+   <div class="kv"><span>大小</span><b>${fsize(res.size)}</b></div>
+   <div class="kv"><span>容器</span><b>${esc(res.type)} / ${esc(res.creator)} · 格式 v${res.fmtver}</b></div>
+   <div class="kv"><span>LabVIEW 版本</span><b>${esc(res.version||'?')}${res.versionSrc?` <span style="color:var(--ink-3)">(${esc(res.versionSrc)})</span>`:''}</b></div>
+   ${res.strings.length?`<div class="kv"><span>内嵌版本串</span><b>${esc(res.strings.join(' / '))}</b></div>`:''}
+   ${res.note?`<p style="color:#8a4a3a;margin:4px 0">${esc(res.note)}</p>`:''}
+   <table class="mtable"><tr><th>区块代码</th><th>段数</th><th>编码</th><th>解压后/原始</th><th>堆标识</th></tr>${secRows}</table>
+   <div class="kv" style="margin-top:10px"><span>子VI / 库引用</span><b>${res.strs.subvi.length} 条</b></div>
+   ${list(res.strs.subvi)}
+   <div class="kv"><span>标签 / 常量 / 其他文本</span><b>${res.strs.labels.length} 条</b></div>
+   ${list(res.strs.labels)}
+   <p style="color:var(--ink-2);margin-top:8px">以上文本来自解压后的框图(BDHb)/前面板(FPHb)等区块 ——
+   节点标签、常量值、子VI 路径都在其中。区块内部的对象树(节点/连线结构)仍是 NI 私有格式,未做完整解码;
+   可将提取结果作为<b>注记</b>放入工程,或据这些线索在画布上重建逻辑。</p>`;
+  showModal({title:'VI 深挖(只读)',bodyHTML:body,
+    buttons:[{label:'关闭'},{label:'载入为工程注记',primary:true,fn(){
+      snapshot();
+      state.meta={source:'vi:'+res.name,labview:res.version};
+      $('#srcChip').textContent=state.meta.source;
+      const lines=[`VI 导入注记 — ${res.name}`,
+        `大小:${fsize(res.size)} · ${res.type}/${res.creator} · 格式 v${res.fmtver}`,
+        `LabVIEW 版本:${res.version||'?'}`+(res.versionSrc?` (${res.versionSrc})`:'')];
+      if(res.sections.length)lines.push(`区块(${res.sections.length}):`+res.sections.slice(0,12).map(s=>s.code+(s.heapFmt?`[${s.heapFmt}]`:'')).join(' '));
+      if(res.strs.subvi.length)lines.push(`子VI/库引用(${res.strs.subvi.length}):`+res.strs.subvi.slice(0,15).join(' , '));
+      if(res.strs.labels.length)lines.push(`标签/常量(${res.strs.labels.length}):`+res.strs.labels.slice(0,25).join(' , '));
+      const r=$('#canvasWrap').getBoundingClientRect();
+      const n=addNode('note',(r.width/2-view.x)/view.k-140,(r.height/2-view.y)/view.k-80);
+      n.w=420;n.h=90+lines.join('\n').length/22*12;
+      n.props.text=lines.join('\n');n.label=res.name;
+      render();renderPanel();toast('已将 VI 提取结果写入注记节点');}}]});}
+
+const LV_OF={"1":"_activeDiag","2":"_activeMarker","3":"_activePlot","4":"_activeThumb","5":"_activeXScale","6":"_activeYScale","7":"_alarmName","8":"_bary","9":"_bgColor","10":"_bindings","11":"_blinkList","12":"_borderColor","13":"_botOrRight","14":"_bounds","15":"_buf","16":"_callOffset","17":"_callType","18":"_callee","19":"_caller","20":"_callerGlyphBounds","21":"_caseSelDCO","22":"_cboxDsOffset","23":"_cboxTdOffset","24":"_cbrIcon","25":"_cinPath","26":"_className","27":"_clumpNum","28":"_cnst","29":"_code","30":"_color","31":"_colorDSO","32":"_colorTDO","33":"_cols","34":"_commentMode","35":"_companionDiag","36":"_conId","37":"_conNum","38":"_conPane","39":"_confState","40":"_configNode","41":"_connectorTM","42":"_cons","43":"_contRect","44":"_ctlDataObj","45":"_dBounds","46":"_dIdx","47":"_dataNodeList","48":"_dco","49":"_dcoAgg","50":"_dcoFiller","51":"_dcoList","52":"_ddo","53":"_ddoIndex","54":"_ddoList","55":"_ddoListList","56":"_defaultDiag","57":"_delDCO","58":"_depth","59":"_description","60":"_diagDefined","61":"_diagFiller1","62":"_diagFiller2","63":"_diagramList","64":"_docBounds","65":"_dsOffset","66":"_dsw","67":"_dynBounds","68":"_dynLink","69":"_eOracleIdx","70":"_ePtrOff","71":"_eSizeOff","72":"_eltDCO","73":"_embedToken","74":"_errCode","75":"_errIn","76":"_errOfst","77":"_errOut","78":"_eventObj_unused","79":"_fName","80":"_fgColor","81":"_filler","82":"_filterNodeList","83":"_firstNodeIdx","84":"_focusRow","85":"_format","86":"_formula","87":"_frontRow","88":"_funcTD","89":"_graphCursor","90":"_graphType","91":"_growAreaBounds","92":"_growObj","93":"_growTermsList","94":"_growViewObj","95":"_hFlags","96":"_hGrowNodeList","97":"_hSEnd","98":"_hSStart","99":"_headerImage","100":"_hierarchyColor","101":"_histDSOffset","102":"_histTD","103":"_histTDOffset","104":"_hoodBounds","105":"_hotPoint","106":"_howGrow","107":"_i","108":"_iconBounds","109":"_id","110":"_image","111":"_inArrDCO","112":"_inVILib","113":"_index","114":"_indexPosCol","115":"_indexPosRow","116":"_indexing","117":"_innerLpTunDCO","118":"_innerR","119":"_innerSeq","120":"_inplace","121":"_instance","122":"_instanceSelector","123":"_instrStyle","124":"_intermediateList","125":"_invokeFlags","126":"_keyMappingList","127":"_label","128":"_lastSignalKind","129":"_legendLbl","130":"_lenDCO","131":"_lengthDCOList","132":"_level","133":"_libPath","134":"_listFlags","135":"_listboxFlags","136":"_loopEndDCO","137":"_loopIndexDCO","138":"_loopTimingDCO","139":"_lpTunDCO","140":"_lsrDCOList","141":"_mJasterWizard","142":"_mask","143":"_master_unused","144":"_masterPart","145":"_mate","146":"_maxPaneSize","147":"_maxPanelSize","148":"_mclFlags","149":"_menuInstanceUsed","150":"_methCode","151":"_methName","152":"_minPaneSize","153":"_minPanelSize","154":"_nChunks","155":"_nConnections","156":"_nDims","157":"_nInputs","158":"_nLabels","159":"_nMajDivs","160":"_nRC","161":"_nVisItems","162":"_nmxFiller","163":"_nodeInfo","164":"_nodeList","165":"_nodeName","166":"_numFrozenCols","167":"_numFrozenRows","168":"_numRows","169":"_numSubVIs","170":"_oMId","171":"_oRC","172":"_objFlags","173":"_omidDSOffset","174":"_omidTDOffset","175":"_omidTypeDesc","176":"_orderList","177":"_origin","178":"_otherSide","179":"_outerR","180":"_outputDCO","181":"_outputNode","182":"_ownerSignal","183":"_pBounds","184":"_pMap","185":"_pMapOfst","186":"_pageList","187":"_paneFlags","188":"_paneHierarchy","189":"_paramIdx","190":"_paramTableOffset","191":"_parmIndex","192":"_partID","193":"_partOrder","194":"_partsList","195":"_pattern","196":"_pctTransparent","197":"_permDCOList","198":"_permutation","199":"_pixmap","200":"_pos","201":"_preferredInstIndex","202":"_primIndex","203":"_primResID","204":"_priv","205":"_privDataList","206":"_propList","207":"_refList","208":"_resetJumpLabel","209":"_revisionInfoCreator","210":"_revisionInfoTlkitID","211":"_revisionInfoTlkitVersion","212":"_ringDsOffset","213":"_ringTdOffset","214":"_root","215":"_rowHeight","216":"_rsrDCO","217":"_rsrcID","218":"_rtPopupData","219":"_rtPopupString","220":"_rtPopupVersion","221":"_rtdsoff","222":"_savedState","223":"_screenRes","224":"_scriptName","225":"_sdllName","226":"_selLabData","227":"_selString","228":"_selectionColor","229":"_seqLocDCOList","230":"_sequenceList","231":"_shortCount","232":"_signalIndex","233":"_signalList","234":"_simDiagFlags","235":"_simparam","236":"_simtype","237":"_simulationDiag","238":"_sizeRect","239":"_slaveList_unused","240":"_slocFiller","241":"_snFiller","242":"_splitterFlags","243":"_srDCOList","244":"_srcDCO","245":"_stamp","246":"_state","247":"_stateTD","248":"_streamData","249":"_strings","250":"_structColor","251":"_subPanelFlags","252":"_subVIGlyphBounds","253":"_symmetry","254":"_tInset","255":"_tabWidth","256":"_table","257":"_tableFlags","258":"_tagDevice","259":"_tagDisplayFilter","260":"_tagSubTypeClass","261":"_tagType","262":"_tagTypeClass","263":"_tblOffset","264":"_tdOffset","265":"_termBMPs","266":"_termBounds","267":"_termHotPoint","268":"_termList","269":"_textDivider","270":"_textRec","271":"_threadInfo","272":"_timeDataNodeDMux","273":"_timeDataNodeMux","274":"_timeLoop","275":"_timeOutDCO","276":"_tool","277":"_topOrLeft","278":"_treeFlags","279":"_tsH","280":"_tunnelList","281":"_type","282":"_typeCode","283":"_typeDesc","284":"_userDiagram","285":"_vTblPtr","286":"_varTypeDesc","287":"_vblName","288":"_version","289":"_viPath","290":"_viState","291":"_visClust","292":"_width","293":"_winFlags","294":"_wireGlyphID","295":"_wireID","296":"_wireTable","297":"_wizData","298":"_wizDataH","299":"_wizDataID","300":"_wizID","301":"_wizVersion","302":"_xflags","303":"_zPlaneList","304":"_zPlaneListList","305":"_zoom","306":"_srcDCO1","307":"_srcDCO2","308":"_srcDCO3","309":"_srcDCO4","310":"_cRectAbove","311":"_cRectBelow","312":"_variantIndex","313":"_termListLength","314":"_refListLength","315":"_hGrowNodeListLength","316":"_dataTypeDesc","317":"_hair","318":"_displayName","319":"_selLabFlags","320":"_lastSelRow","321":"_lastSelCol","322":"_scrollPosV","323":"_scrollPosH","324":"_totalBounds","325":"_srcRect","326":"_labelPosRow","327":"_labelPosCol","328":"_simparamOut","329":"_innerMate","330":"_outerMate","331":"_flatSeq","332":"_timeSeq","333":"_slaveMods","334":"_slaveOwner","335":"_simConfigNode","336":"_simOutputNode","337":"_glyphs","338":"_pUseStoredSize","339":"_pUseStoredPos","340":"_pRuntimeType","341":"_pRuntimeTop","342":"_pRuntimeLeft","343":"_pRuntimeWidth","344":"_pRuntimeHeight","345":"_pRuntimeMonitor","346":"_libVersion","347":"_ratio","348":"_annexDDOFlag","349":"_xCtlState","350":"_wizList","351":"_lockedObjectList","352":"_lockedSignalList","353":"_masterStateEnum","354":"__Quit_StateEnum","355":"_stopCodeEnum","356":"_stateLoop","357":"_stateCase","358":"_stateCaseOutputTunnel","359":"_stateList","360":"_isSubVICall","361":"_name","362":"_transitionEnum","363":"_transitionCase","364":"_transCaseOutputTunnel","365":"_transitionList","366":"_stateBounds","367":"_terminal","368":"_stateConst","369":"_exitAngle","370":"_entranceAngle","371":"_stiffness","372":"_labelPos","373":"_pinCorner","374":"_currentlyScripting","375":"_textNodeLabel","376":"_heapFlags","377":"_refreshFilter","378":"_plugInData","379":"_xTunDDO","380":"_gridFlags","381":"_headerFiles","382":"_sceneView","383":"_lastAutoScale","384":"_autoScaleDelay","385":"_reserveCB","386":"_unreserveCB","387":"_abortCB","388":"_paramInfo","389":"_extFuncFlags","390":"_tMI","391":"_lineNumbers","392":"_fPath","393":"_mDate","394":"_errHandle","395":"_xTunnelDir","396":"_sCFlag","397":"_sCStNGuid","398":"_sCDiagSubType","399":"_sCDiagFlag","400":"_isLoopCaseTransition","401":"_selectorXNode","402":"_iFeedbackLoop","403":"_cellPosRow","404":"_cellPosCol","405":"_font","406":"_mode","407":"_height","408":"_glyphIndex","409":"_flags","410":"_attributeList","411":"_qtWidget","412":"_fLoopCondTerm","413":"_isInterface","414":"_loopLimitDCO","415":"_loopTestDCO","416":"_overrideType","417":"_maxWordLength","418":"_override","419":"_overflow","420":"_quantize","421":"_tunOrdList","422":"_multiSegPipeFlange1Size","423":"_multiSegPipeFlange2Size","424":"_multiSegPipeFlange1Depth","425":"_multiSegPipeFlange2Depth","426":"_multiSegPipeWidth","427":"_staticState","428":"_funcName","429":"_mFilePath","430":"_recursiveFunc","431":"_tagDLLName","432":"_poser","433":"_dataValRefDCO","434":"_write","435":"_showTimestamp","436":"_name4","437":"_privDataDSO","438":"_privDataTMI","439":"_disabledList","451":"_tunnelLink","452":"_activeBus","453":"_terminal_ID","454":"_implementingNode","455":"_fboxlineList","456":"_compressedWireTable","457":"_sharedCloneAllocationFlags","458":"_initOrderIndex","459":"_ringSparseValues","460":"_ringDisabledIndicies","461":"_scrollbarMin","462":"_scrollbarMax","463":"_scrollbarInc","464":"_scrollbarVis","465":"_browseOptions","466":"_decomposeArraySplitNodeSplitDimension","467":"_rowHeaders","468":"_columnHeaders","469":"_activeCell","470":"_scaleDMin","471":"_scaleDMax","472":"_scaleDStart","473":"_scaleDIncr","474":"_scaleDMinInc","475":"_scaleDMultiplier","476":"_scaleDOffset","477":"_scaleRRef","478":"_scaleRngf","479":"_scaleCenter","480":"_scaleRadius","481":"_scaleRMin","482":"_scaleRMax","483":"_scaleFunIdx","484":"_scaleLoColor","485":"_scaleHiColor","486":"_scaleColorData","487":"_minDataSel","488":"_maxDataSel","489":"_pivotDataSel","490":"_absTime_min","491":"_absTime_max","492":"_absTime_inc","493":"_baseListboxItemStrings","494":"_baseListboxDoubleClickedRow","495":"_baseListboxClickedColumnHeader","496":"_baseListboxDragRow","497":"_listboxClickedCell","498":"_listboxDisabledItems","499":"_listboxGlyphColumns","500":"_treeNodeArray","501":"_treeDragIntoRow","502":"_arrayIndices","503":"_arraySelectionStart","504":"_arraySelectionEnd","505":"_comboBoxIndex","506":"_comboBoxValues","507":"_tabArrayFirstTab","508":"_tabArrayFg","509":"_tabArrayBg","510":"_tabArrayTabInfoArray","511":"_tabControlPageSelValue","512":"_tabControlPageInfoArray","513":"_StdNumMin","514":"_StdNumMax","515":"_StdNumInc","516":"_CBRExecAlias","517":"_CBRExecResolved","518":"_CBRRefPathAlias","519":"_CBRRefPath","520":"_CBRCfgMode","521":"_commentSelInfoArray","522":"_commentSelLabData","523":"_GVNGrowTerms","524":"_GVNMaxGrowTerms","525":"_GVMinGVWidth","526":"_GVHoodTermWidth","527":"_GVGrowTermsInfo","528":"_PlugInDLLName","529":"_PlugInLoadProcName","530":"_PropItemName","531":"_PropItemCode","532":"_ActiveXItemDataSize","533":"_ActiveXItemObjMgrFlags","534":"_ActiveXItemOrigVarType","535":"_ActiveXItemOrigIndex","536":"_DotNetItemDataSize","537":"_DotNetItemObjMgrFlags","538":"_DotNetItemDotNetFlags","539":"_DotNetItemType","540":"_SharedVariableCustomRule","541":"_GraphMPlot","542":"_GraphActivePlot","543":"_GraphActiveCursor","544":"_GraphCursors","545":"_GraphFlags","546":"_GraphTreeData","547":"_GraphPlotImages","548":"_GraphAnnotations","549":"_GraphActivePort","550":"_GraphCursorButtons","551":"_GraphCursorLegendData","552":"_GraphPlotLegendData","553":"_GraphMinPlotNum","554":"_GraphBusOrg","555":"_GraphScalePalette","556":"_GraphScaleData","557":"_IntensityGraphCT","558":"_IntensityGraphBMP","559":"_IntensityGraphBounds","560":"_SimDiagFeedThroughData","561":"_SimDiagSimNodeMapData","562":"_SimDiagCompNodeMapData","563":"_SimDiagSignalMapData","564":"_SimDiagAdditionalData","565":"_SelectDefaultCase","566":"_SelectNRightType","567":"_SelectRangeArray32","568":"_SelectRangeArray64","569":"_SelectStringArray","570":"_EventNodeEvents","571":"_DefaultData","572":"_ParForWorkers","573":"_ParForIndexDistribution","574":"_StateData","575":"_MinButSize","576":"_possibleMSNDCOTypes","577":"_feedbackNodeDelay","578":"_englishName","579":"_SharedVariableDynamicResID","580":"_ParForNumStaticWorkers","581":"_OMRCFlags","582":"_SimDiagSimParamData","583":"_SelectSelLabFlags","584":"_SelectSelLabData","585":"_CommentSelLabFlags","586":"_CommentSelLabData","587":"_UDClassItemDataSize","588":"_UDClassItemPropName","589":"_ConstValue","590":"_EventNodeOccurrence","591":"_EventSelLabFlags","592":"_EventSelLabData","593":"_ChunkSize","594":"_DebuggingEnabled","595":"_SlaveFBInputNode","596":"_HiddenFBNode","597":"_InnerChunkSize","598":"_savedSize","599":"_nodeFlags2","600":"_OutputInstanceNumberFromP","601":"_CBRSaveStyle","602":"_JoinCBRTimeout","603":"_OffScreenSceneView","604":"_OffScreenGLContext","605":"_scaleRMin32","606":"_scaleRMax32","607":"_TunnelType","608":"_DefaultTunnelType","609":"_FpgaImplementation","610":"_IsConditional","611":"_ConditionDCOList","612":"_LpTunConditionDCO","613":"_MSNFlags","614":"_arrayOfStringsIsCellArray","615":"_MouseWheelSupport","616":"_GraphMPlot2013","617":"_GraphBusOrg2013","618":"_attachedObject","619":"_attachment","620":"_ScaleAutoscalePadding","621":"_ThralledTunnelUID","622":"_GraphCursors2014","623":"_GraphAnnotations2014","624":"_kSLHDefaultValueMatchesCtlVI","625":"_kSLHFieldDefaultValueMatchesCtlVI","626":"_FpgaEnableBoundsMux"};
+const LV_CLS={"0":"fontRun","1":"textHair","3":"prNodeList","4":"prFrameList","5":"prVIPartList","6":"generic","7":"list","8":"dataObj","9":"cosm","10":"label","11":"multiCosm","12":"bigMultiCosm","13":"multiLabel","14":"bigMultiLabel","17":"dCO","18":"fPDCO","19":"bDConstDCO","20":"bDDCO","21":"term","22":"fPTerm","23":"signal","24":"wire","25":"hSignal","26":"hNode","27":"diag","28":"node","29":"sRN","30":"sNode","31":"growableNode","32":"forLoop","33":"whileLoop","34":"lpTun","35":"innerLpTun","36":"lCnt","37":"lTst","38":"lMax","39":"lSR","40":"rSR","41":"sequence","42":"seqTun","43":"sLoc","44":"select","45":"selTun","46":"caseSel","47":"prim","48":"parm","49":"iUse","50":"gRef","51":"iUseDCO","52":"mux","53":"mxDCO","54":"demux","55":"dmxDCO","56":"codeVI","57":"codeVIArg","58":"aBuild","59":"aBuildDCO","60":"cABuild","61":"cABuildDCO","62":"concat","63":"concatDCO","64":"decimate","65":"decimateDCO","66":"interLeave","67":"interLeaveDCO","68":"aIndx","69":"aIDCO","72":"subset","73":"subsetDCO","74":"fBox","75":"fBoxDCO","76":"supC","77":"dDO","78":"bDFixed","79":"stdBool","80":"stdNum","81":"stdString","82":"indArr","83":"stdClust","84":"stdVar","85":"stdRefNum","86":"stdColorNum","87":"stdRing","88":"stdSlide","89":"stdKnob","91":"stdPath","92":"stdTable","93":"stdHandle","94":"stdGraph","95":"stdPict","96":"stdPixMap","97":"userItem","98":"nmxDCO","99":"nMux","100":"typeDef","101":"stdRamp","102":"uCast","103":"gRefDCO","104":"annex","105":"stdListbox","106":"extFunc","107":"extFuncArg","108":"cpdArith","109":"cpdArithDCO","124":"crossList","126":"oHExt","127":"conPane","128":"loop","129":"multiDiagSNode","130":"instrTypeRec","131":"typeDesc","132":"editSelectionBkUp","133":"bHExt","134":"transTable","135":"textSelectionBkUp","136":"objInfoTable","137":"recipeBkUp","138":"recipe","139":"dataBkUp","140":"propNode","141":"propItem","142":"hGrowCItem","143":"scale","144":"scanfArg","145":"printfArg","146":"scanf","147":"printf","148":"stdTag","149":"selLabel","166":"wizardData","168":"hGrowNode","169":"invokeNode","170":"invokeItem","171":"oleVariant","172":"grouper","173":"iUseCore","174":"callByRefNode","175":"stdCont","176":"cEData","177":"subVIFromSelBkUp","178":"selListBkUp","179":"sNDCO","180":"scriptNode","181":"stdComboBox","182":"ctlRefConst","183":"ctlRefDCO","184":"stdMeasureData","185":"aReplace","186":"aRepDCO","187":"aInsert","188":"aInsDCO","189":"aDelete","190":"aDelDCO","191":"textNode","192":"exprNode","193":"cLStrObj","194":"stdLvVariant","195":"tabControl","196":"placeholderNode","197":"polyIUse","198":"polyIUseDCO","199":"page","200":"tabArray","201":"part","202":"flatSequence","203":"flatSeqTun","204":"growViewObj","205":"commentNode","206":"commentTun","207":"stdSubPanel","208":"mergeSignal","209":"mergeSignalDCO","210":"grid","211":"splitSignal","212":"splitSignalDCO","213":"eventStruct","214":"eventDataNode","215":"eventDynDCO","216":"eventTimeOut","217":"dropFeedback","218":"masterWiz","219":"subWizard","220":"stateDiagWiz","221":"state","222":"transition","223":"absTime","224":"numLabel","225":"tableControl","226":"digitalTable","227":"externalNode","228":"externalTun","229":"polySelector","230":"listbox","231":"treeControl","232":"externalSignal","233":"baseTableControl","234":"baseListbox","235":"eventRegNode","236":"eventRegItem","237":"constructorNode","238":"plugInDDO","239":"radioClust","240":"externalStructNode","241":"stubDDO","242":"graphSplitBar","243":"eventRItem","244":"eventRegCallback","245":"eventRegCBItem","246":"externalDiagram","247":"subVIFromCodeGenBkUp","248":"oldStatVIRef","249":"lTiming","250":"timeDataNode","251":"timeLoop","252":"timeLoopExtNode","253":"simDiag","254":"simNode","255":"compDiag","256":"simTun","257":"keyMapList","258":"xControl","259":"statVIRef","260":"dynIUse","261":"xNode","262":"xTunnel","263":"xStructure","264":"xDiagram","265":"xSignal","266":"dynPolyIUse","267":"dynLink","268":"udClassDDO","269":"simDCO","270":"baseRefNum","271":"privDataHelper","272":"propItemInfo","273":"axItemInfo","274":"dnetItemInfo","275":"udClassPropItemPrivInfo","276":"aInit","277":"aInitDCO","278":"aReshape","279":"aReshapeDCO","280":"sharedGrowArrayNode","281":"growArrayNode","282":"sharedGrowArrayDCO","283":"growArrayDCO","284":"pane","285":"splitter","286":"dynIUseCore","287":"timeFlatSequenceFrame","288":"xDataNode","289":"sequenceFrame","290":"timeSequence","291":"timeFlatSequence","292":"callParentDynIUse","293":"matedLpTun","294":"matedSeqTun","295":"matedLSR","296":"matedRSR","297":"scrollbar","298":"mathScriptNode","299":"mathScriptNodeDCO","300":"sdfDiag","301":"sdfNode","302":"sdfcompDiag","303":"sdfTun","304":"sdfDCO","305":"scenegraphdisplay","306":"htmlControl","307":"codeWizard","308":"cBoxDPIdx","309":"cBoxDCODPIdx","310":"abstractDiagram","311":"mathDiagram","312":"basicObj","313":"regionNode","314":"stateNode","315":"junctionNode","316":"regionTun","317":"multiSegmentPipe","318":"lDCO","319":"rDCO","320":"forkNode","321":"joinNode","322":"scDiag","323":"indArrInterface","324":"leftFeedback","325":"rightFeedback","326":"initFeedback","327":"qtCont","328":"sharedVariable","329":"sharedVariableDCO","330":"hiddenFBNode","331":"overridableParm","332":"ternaryDDO","333":"decomposeRecomposeStructure","334":"decomposeRecomposeTunnel","335":"decomposeArrayNode","336":"decomposeClusterNode","337":"decomposeVariantNode","338":"decomposeMatchNode","339":"decomposeDataValRefNode","340":"dataValRefPoserInterface","341":"decomposeDCO","342":"decomposeClusterDCO","343":"poserInterface","344":"arrayPoserInterface","345":"clusterPoserInterface","346":"variantPoserInterface","347":"matchPoserInterface","349":"mathScriptCallByRefNode","351":"FBoxLine","352":"sceneGraphDisplayPart","353":"fxpUnbundle","354":"fxpUnbundleDCO","355":"decomposeArrayNodeDCO","356":"decomposeArraySplitNode","357":"arraySplitPoserInterface","358":"decomposeArraySPlitNodeDCO","359":"genIUse","361":"parForWorkers","362":"sharedVariableDynamicOpen","363":"sharedVariableDynamicRead","364":"sharedVariableDynamicWrite","365":"sharedVariableDynamicDCO","366":"conditionalFeedbackDCO","367":"chunkSize","368":"slaveFBInputNode","369":"innerChunkSize","370":"mergeErrors","371":"mergeErrorsDCO","372":"dexChannelCreateNode","373":"dexChannelShutdownNode","374":"lpTunConditionDCO","375":"attachment","500":"ConpaneConnection","550":"ComplexScalar","551":"Time128","600":"Image","700":"KeyMappingBinding","740":"ExtFuncParam","750":"ExtFuncAdded","800":"SubCosm","900":"EmbedObject","901":"SubLabel","902":"SceneView","903":"SceneColor","904":"SceneEyePoint","905":"TableAttribute","906":"BrowseOptions","907":"StorageRowCol","908":"ColorPair","909":"TreeNode","910":"RelativeRowCol","911":"TabInfoItem","912":"PageInfoItem","913":"TreeElt","914":"ExpressionInfo","915":"SelectorInfoElement","916":"GrowTermInfo","917":"MappedPoint","918":"PlotData","919":"CursorData","920":"PlotImages","921":"CursorButtonsRec","922":"PlotLegendData","923":"DigitlaBusOrgClust","924":"ScaleLegendData","925":"ScaleData","927":"ObjNodeMapEntry","928":"ObjMapEntry","929":"EventSpec","930":"SelectorRange"};
+const LV_CLS_LISTS={"fontRun":{"0":"_textRecObject","1":"_flags","2":"_mode","3":"_text","4":"_view","5":"_bgColor","6":"_fr","7":"_curfr","8":"_fontofst","9":"_fontid","10":"_fontcolor"},"textHair":{"0":"_textRecObject","1":"_flags","2":"_mode","3":"_text","4":"_view","5":"_bgColor","6":"_fr","7":"_curfr","8":"_fontofst","9":"_fontid","10":"_fontcolor"},"Image":{"0":"_ImageResID","1":"_ImageInternalsResID","2":"_ImageData1","3":"_ImageData2","4":"_ImageData3"},"SubCosm":{"0":"_Bounds","1":"_FGColor","2":"_BGColor","3":"_Image"},"EmbedObject":{"0":"_Type","1":"_Flags"},"SceneView":{"0":"_ModelView","1":"_Projection","2":"_BackgroundColor","3":"_CameraController","4":"_AutoProjection","5":"_Zoom","6":"_EyePoint"},"SceneColor":{"0":"_red","1":"_green","2":"_blue","3":"_alpha"},"SceneEyePoint":{"0":"_eyePoint_X","1":"_eyePoint_Y","2":"_eyePoint_Z"},"ComplexScalar":{"0":"_real","1":"_imaginary"},"TableAttribute":{"403":"_cellPosRow","404":"_cellPosCol","405":"_font","406":"_mode","80":"_fgColor","9":"_bgColor","292":"_width","407":"_height","409":"_flags","408":"_glyphIndex"},"Time128":{"0":"_Seconds","1":"_FractionalSeconds"},"BrowseOptions":{"0":"_pattern","1":"_matchPattern","2":"_mode","3":"_startPath","4":"_patternLabel","5":"_buttonLabel"},"StorageRowCol":{"0":"_row","1":"_col"},"ColorPair":{"0":"_value","1":"_color"},"TreeNode":{"0":"_nodeFlags","1":"_tag","2":"_indentLevel"},"RelativeRowCol":{"0":"_row","1":"_col"},"TabInfoItem":{"0":"_itemFlags","1":"_textWidth","2":"_caption","3":"_fg","4":"_bg"},"PageInfoItem":{"0":"_itemFlags","1":"_caption","2":"_fg","3":"_bg"},"MappedPoint":{"0":"_y","1":"_x"},"PlotData":{"0":"_color","1":"_flags","2":"_interp","3":"_lineStyle","4":"_pointStyle","5":"_fillStyle","6":"_width","7":"_plotFlags","8":"_plotName","9":"_cnt","10":"_mapped","11":"_pointColor","12":"_fillColor","13":"_xScale","14":"_yScale","15":"_mBits","16":"_gtoIndex","17":"_unused","18":"_fxpWordLength","19":"_fxpIntegerLength","20":"_fxpIsSigned","21":"_fxpFracDigits","22":"_fxpStyle"},"CursorData":{"0":"_flags","1":"_plot","2":"_glyph","3":"_lineStyle","4":"_lineWidth","5":"_color","6":"_name","7":"_x","8":"_y","9":"_z","10":"_index","11":"_loc","12":"_font","13":"_mode","14":"_txSize","15":"_txOffset","16":"_active","17":"_port","18":"_xScale","19":"_yScale","20":"_watchPlots","21":"_txOffsetX","22":"_txOffsetY","23":"_loc32","24":"_txOffset32"},"PlotImages":{"0":"_plotPicBg","1":"_plotPicMg","2":"_plotPicFg"},"CursorButtonsRec":{"0":"_left","1":"_right","2":"_up","3":"_down"},"PlotLegendData":{"0":"_name","1":"_menu","2":"_visBool"},"DigitlaBusOrgClust":{"0":"_arrayHandle","1":"_isBus","2":"_pData"},"ScaleLegendData":{"0":"_name","1":"_autoScaleLock","2":"_autoScale","3":"_formatButton"},"KeyMappingBinding":{"0":"_VKey","1":"_CharCode","2":"_Mods","3":"_Obj","4":"_Action"},"ScaleData":{"0":"_partID","1":"_partOrder","2":"_flags","3":"_gridMaxColor","4":"_gridMinColor","5":"_gridMaxLineStyle","6":"_gridMinLineStyle","7":"_scaleRect","8":"_port","9":"_scaleFlavor"},"ConpaneConnection":{"0":"_ConnectionDCO","1":"_ConNum","2":"_Flags","3":"_TermRect"},"GrowTermInfo":{"0":"_flags","1":"_termOfst"},"EventSpec":{"0":"_diagramIdx","1":"_source","2":"_regFlags","3":"_eSource","4":"_type","5":"_eFlags","6":"_ddoUID","7":"_menuTag","8":"_dynIndex"},"SelectorRange":{"0":"_start","1":"_end","2":"_startRangeType","3":"_endRangeType","4":"_diagramIdx"}};
+
+/* ================= VI 堆对象树解析（BDHb/FPHb → 器件图） =================
+   依据 mefistotelis/pylabview (MIT) 逆向成果实现的 HeapVerb 二进制格式：
+   每条目 = [cmd 2B: sizeSpec|hasAttr|scope|rawTag][tagId?][属性表][内容]，
+   对象类由属性 class(-2) 标注，坐标在 bounds 族 Rect 标签下。 */
+const LV_SYS_TAGS={'-3':'object','-4':'array','-5':'reference','-6':'arrayElement','-7':'rootObject'};
+function lvU124(d,o){const v=d[o];if(v===255)return{v:((d[o+1]<<8)|d[o+2]),o:o+3};
+  if(v===254)return{v:(((d[o+1]<<24)|(d[o+2]<<16)|(d[o+3]<<8)|d[o+4])>>>0),o:o+5};return{v,o:o+1};}
+function lvS124(d,o){let v=d[o]<<24>>24;
+  if(v===-128)return{v:((d[o+1]<<8|d[o+2])<<16>>16),o:o+3};
+  if(v===-127)return{v:(((d[o+1]<<24)|(d[o+2]<<16)|(d[o+3]<<8)|d[o+4])|0),o:o+5};return{v,o:o+1};}
+function lvS24(d,o){let v=(d[o]<<8|d[o+1])<<16>>16;
+  if(v===-32768)return{v:(((d[o+2]<<24)|(d[o+3]<<16)|(d[o+4]<<8)|d[o+5])|0),o:o+6};return{v,o:o+2};}
+function lvTagName(node,parentCls){
+  const t=node.tag;
+  if(LV_SYS_TAGS[t])return LV_SYS_TAGS[t];
+  if(parentCls&&LV_CLS_LISTS[parentCls]&&LV_CLS_LISTS[parentCls][t]!==undefined)return LV_CLS_LISTS[parentCls][t].replace(/^_/,'');
+  if(LV_OF[t]!==undefined)return LV_OF[t].replace(/^_/,'');
+  return 'Tag'+t.toString(16).padStart(4,'0').toUpperCase();}
+function lvHeapTree(d){
+  if(!d||d.length<8)return null;
+  const len=((d[0]<<24)|(d[1]<<16)|(d[2]<<8)|d[3])>>>0;
+  let o=4;const end=Math.min(4+len,d.length);
+  let root=null;const stack=[];
+  let guard=0;
+  while(o+2<=end&&guard++<200000){
+    const b0=d[o],b1=d[o+1];o+=2;
+    const sizeSpec=(b0>>5)&7,hasAttr=(b0>>4)&1,scope=(b0>>2)&3,rawTag=b1|((b0&3)<<8);
+    let tagId;
+    if(rawTag===1023){if(o+4>end)break;tagId=(((d[o]<<24)|(d[o+1]<<16)|(d[o+2]<<8)|d[o+3])|0);o+=4;}
+    else tagId=rawTag-31;
+    if(scope===2){if(stack.length)stack.pop();continue;}
+    const parent=stack.length?stack[stack.length-1]:null;
+    const node={tag:tagId,cls:null,attrs:{},content:null,kids:[]};
+    if(hasAttr){
+      let r=lvU124(d,o);o=r.o;
+      for(let i=0;i<r.v&&o<d.length;i++){
+        let a=lvS124(d,o);o=a.o;
+        let b=lvS24(d,o);o=b.o;
+        if(a.v===-2)node.cls=(LV_CLS[b.v]!==undefined)?LV_CLS[b.v]:('Cls'+((b.v&0xffff).toString(16).padStart(4,'0')));
+        else node.attrs[a.v]=b.v;}}
+    if(sizeSpec===0)node.content=false;
+    else if(sizeSpec<=4){node.content=d.slice(o,o+sizeSpec);o+=sizeSpec;}
+    else if(sizeSpec===6){const r=lvU124(d,o);o=r.o;node.content=d.slice(o,o+r.v);o+=r.v;}
+    else if(sizeSpec===7)node.content=true;
+    else break; /* sizeSpec=5:未知长度,停止以免失步 */
+    if(o>end){break;}
+    if(parent)parent.kids.push(node);else if(!root)root=node;
+    if(scope===0)stack.push(node);}
+  return root;}
+function lvKid(n,name){if(!n)return null;
+  for(const k of n.kids){if(lvTagName(k,n.cls)===name)return k;}return null;}
+function lvKids(n,name){if(!n)return[];const out=[];
+  for(const k of n.kids){if(lvTagName(k,n.cls)===name)out.push(k);}return out;}
+function lvRect(n){if(!n||!(n.content instanceof Uint8Array)||n.content.length!==8)return null;
+  const s=n.content;
+  const i16=o=>(((s[o]<<8)|s[o+1])<<16>>16);
+  return[i16(0),i16(2),i16(4),i16(6)];}
+function lvStr(n){if(!(n.content instanceof Uint8Array))return '';
+  let hi=false;for(const c of n.content){if(c>=0x80){hi=true;break;}}
+  if(hi){try{const s=new TextDecoder('gbk',{fatal:true}).decode(n.content);
+    if(/[\u4e00-\u9fff]/.test(s))return s;}catch(e){}}
+  try{return new TextDecoder('macintosh').decode(n.content);}catch(e){
+    let s='';for(const c of n.content)s+=(c>=32&&c<127)?String.fromCharCode(c):'';return s;}}
+function lvInt(n){if(!(n.content instanceof Uint8Array)||!n.content.length)return 0;
+  let v=0;for(const c of n.content)v=(v*256+c)&0x1fffffff;return v;}
+function lvTextOf(n){ // _textRec 子树内递归找首个有效字节串(文本可能隔着一层对象)
+  const valid=b=>{const s=tryTextBytes(b);
+    return (s&&/[A-Za-z0-9\u4e00-\u9fff]/.test(s))?s:null;};
+  const findStr=node=>{
+    if(node.content instanceof Uint8Array){const s=valid(node.content);if(s)return s;}
+    for(const k of node.kids){const r=findStr(k);if(r)return r;}
+    return null;};
+  const tr=lvKid(n,'textRec');
+  if(tr){const s=findStr(tr);if(s)return s;}
+  for(const lab of lvKids(n,'label')){
+    const tr2=lvKid(lab,'textRec');
+    if(tr2){const s=findStr(tr2);if(s)return s;}}
+  return '';}
+/* ---- 由 BD/FP 堆构建器件图文档 ---- */
+function lvBuildFromVi(res){
+  const get=name=>{const s=res.sections.find(s=>s.code===name&&s.decs.length);return s?lvHeapTree(s.decs[0].data):null;};
+  const bdRoot=get('BDHb')||get('BDHc');if(!bdRoot)return null;
+  const fpRoot=get('FPHb')||get('FPHc');
+  const nodes=[],wires=[];let seq=1;const mkId=()=>'n'+(seq++);
+  const T2G={iUse:'▤',polyIUse:'▤',dynIUse:'▤',sRN:'▤',prim:'ƒ',nMux:'⇉',aBuild:'⇉',mergeErrors:'⇉',
+    forLoop:'↻',whileLoop:'∞',select:'⎘',sequence:'⇥',flatSequence:'⇥',eventStruct:'⚑',
+    commentNode:'▦',formulaNode:'∑',exprNode:'∑',map:'ᴹ',mergeError:'⇉',dalNode:'▣'};
+  const tToUid=t=>t.attrs[-3]!==undefined?t.attrs[-3]:t.attrs['uid'];
+  /* uid attr 在 lvHeapTree 里存于 attrs[-3](SL__uid=-3) */
+  function uidOf(n){const u=n.attrs&&n.attrs[-3];return u===undefined?null:u;}
+  /* 端子槽/对象索引跨递归共享(结构内外连线要互通) */
+  const termSlot={},zbyuid={},nodeIdOf={},useOut={},useIn={};
+  /* 列表展开:递归穿透 array(-4)/arrayElement(-6) 包装 */
+  function lvListObjs(lst){const out=[];if(!lst)return out;
+    const visit=n=>{
+      if(n.tag===-4||n.tag===-6){n.kids.forEach(visit);return;}
+      if(n.cls||lvKid(n,'bounds'))out.push(n);};
+    for(const k of lst.kids)visit(k);
+    return out;}
+  function buildDiag(diag,baseX,baseY,prefix,depth){
+    const zl=lvKid(diag,'zPlaneList')||lvKid(diag,'nodeList');if(!zl)return;
+    const zobjs=[];
+    for(const el of lvListObjs(zl)){
+      const r=lvRect(lvKid(el,'bounds'));const tl=lvKid(el,'termList');
+      const terms=[];if(tl)for(const t of lvListObjs(tl)){terms.push(t);const u=uidOf(t);if(u!==null)zbyuid[u]=el;}
+      const u=uidOf(el);if(u!==null)zbyuid[u]=el;
+      zobjs.push({el,rect:r,terms});}
+    /* 收集每个对象被连线引用的端子方向(跨层级共享:结构内外连线互通) */
+    const sl=lvKid(diag,'signalList');
+    const sigList=[];
+    if(sl)for(const sg of lvListObjs(sl)){
+      const tl=lvKid(sg,'termList');if(!tl||lvListObjs(tl).length<2)continue;
+      const tuids=lvListObjs(tl).map(t=>uidOf(t));
+      if(tuids.some(u=>u===null))continue;
+      sigList.push(tuids);}
+    for(const tuids of sigList){
+      const fromU=tuids[0];
+      (useOut[fromU]=useOut[fromU]||new Set());
+      for(let j=1;j<tuids.length;j++)(useIn[tuids[j]]=useIn[tuids[j]]||new Set());}
+    /* 建节点(termSlot/zbyuid/nodeIdOf 为共享) */
+    for(const zo of zobjs){
+      const el=zo.el,u=uidOf(el);
+      const r=zo.rect;
+      const isLabel=el.cls==='label'||el.cls==='selLabel';
+      if(!r&&!isLabel)continue;
+      if(isLabel&&!r){ /* 标签缺 bounds 也跳过 */ continue;}
+      const text=lvTextOf(el);
+      let kind,cat='fn',glyph=T2G[el.cls]||'▣';
+      if(isLabel){cat='note';kind='note';glyph='';}
+      else if(/^(forLoop|whileLoop|select|sequence|flatSequence|eventStruct|commentNode)$/.test(el.cls||'')){glyph=T2G[el.cls]||'▦';}
+      if(isLabel){
+        const w=Math.max(60,Math.min(320,(r[2]-r[0])*1.6)),h=Math.max(28,(r[3]-r[1])*1.15);
+        const n={id:mkId(),kind:'note',label:(text||'标签').slice(0,40),x:baseX+r[0],y:baseY+r[1],w,h,props:{text:text||''}};
+        nodes.push(n);if(u!==null)nodeIdOf[u]=n.id;continue;}
+      const usedOutU=[],usedInU=[];
+      for(const t of zo.terms){const tu=uidOf(t);
+        if(tu!==null&&useOut[tu])usedOutU.push(tu);
+        if(tu!==null&&useIn[tu])usedInU.push(tu);}
+      const ins=usedInU.map((_,i)=>['t'+i,'any']);
+      const outs=usedOutU.map((_,i)=>['t'+i,'any']);
+      const w=Math.max(24,r[2]-r[0]),h=Math.max(18,r[3]-r[1]);
+      const kname='lv_'+el.cls+'_'+seq;
+      KINDS[kname]={cat:'fn',ins,outs,glyph,label:el.cls.replace(/^SL__/,''),lvimp:true};
+      const n={id:mkId(),kind:kname,label:(text||el.cls.replace(/^SL__/,'')),x:baseX+r[0],y:baseY+r[1],w,h,props:{}};
+      nodes.push(n);if(u!==null)nodeIdOf[u]=n.id;
+      usedOutU.forEach((tu,i)=>termSlot[tu]={dir:'out',idx:i,node:n});
+      usedInU.forEach((tu,i)=>termSlot[tu]={dir:'in',idx:i,node:n});}
+    /* 连线(端子引用也可能直接指向对象自身 uid;缺失对象则就近建占位节点) */
+    function slotFor(tuid,wantDir){
+      if(termSlot[tuid])return termSlot[tuid];
+      const zu=zbyuid[tuid];if(zu===undefined)return null;
+      const nid=nodeIdOf[zu];if(!nid)return null;
+      let n=null;for(const x of nodes)if(x.id===nid){n=x;break;}
+      if(!n)return null;
+      const k=KINDS[n.kind];
+      const arr=wantDir==='out'?k.outs:k.ins;arr.push(['t'+arr.length,'any']);
+      const st={dir:wantDir,idx:arr.length-1,node:n};termSlot[tuid]=st;return st;}
+    function placeholder(tuid,ref){
+      const zu=zbyuid[tuid];if(zu===undefined)return null;
+      const el=zu;const text=lvTextOf(el)||(el.cls?el.cls:'常量');
+      const n={id:mkId(),kind:'lv_ph_'+seq,label:text.slice(0,24),x:ref.x+70,y:ref.y-46,w:64,h:22,props:{}};
+      KINDS[n.kind]={cat:'fn',ins:[],outs:[],glyph:'◆',label:'常量',lvimp:true};
+      nodes.push(n);
+      const u=uidOf(el);if(u!==null)nodeIdOf[u]=n.id;
+      return n;}
+    /* 先递归展开结构子图(让跨层级端子先进共享索引),再处理本级连线 */
+    if((depth||0)<6)for(const zo of zobjs){
+      const c=zo.el.cls||'';
+      if(/(Loop|Sequence|Struct)$|^select$/.test(c)){
+        const sub=zo.el.kids.find(k=>k.cls==='diag')||lvKid(zo.el,'diag')||lvKid(zo.el,'defaultDiag');
+        if(sub)buildDiag(sub,baseX,baseY,prefix+'.',(depth||0)+1);}}
+    for(const tuids of sigList){
+      let f=slotFor(tuids[0],'out');
+      const rest=[];
+      for(let j=1;j<tuids.length;j++){
+        let t=slotFor(tuids[j],'in');
+        if(!t&&tuids[j]!==tuids[0]){const pn=placeholder(tuids[j],f?f.node:{x:60,y:60});
+          if(pn){const k=KINDS[pn.kind];k.ins.push(['t'+k.ins.length,'any']);
+            t={dir:'in',idx:k.ins.length-1,node:pn};termSlot[tuids[j]]=t;}}
+        if(t)rest.push(t);}
+      if(!f){
+        const pn=placeholder(tuids[0],rest.length?rest[0].node:{x:60,y:60});
+        if(pn){const k=KINDS[pn.kind];k.outs.push(['t0','any']);
+          f={dir:'out',idx:k.outs.length-1,node:pn};termSlot[tuids[0]]=f;}}
+      if(!f)continue;
+      for(const t of rest)wires.push({id:mkId(),from:f.node.id,fromTerm:f.idx,to:t.node.id,toTerm:t.idx});}
+    return {zbyuid,nodeIdOf};}
+  /* 顶层 diag:带 zPlaneList 或 nodeList 任一即可 */
+  let topDiag=null;
+  (function find(n){if(topDiag)return;
+    if(n.cls==='diag'&&(lvKid(n,'zPlaneList')||lvKid(n,'nodeList'))){topDiag=n;return;}
+    for(const k of n.kids)find(k);})(bdRoot);
+  if(!topDiag)return null;
+  buildDiag(topDiag,0,0,'bd');
+  /* 前面板:控件+标签 → 器件图下方 */
+  let fpCount=0;
+  if(fpRoot){
+    let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;const fpObjs=[];
+    (function walk(n){
+      if(n.cls&&/^(std|arr|path|cluster|enum)/.test(n.cls)){
+        const r=lvRect(lvKid(n,'bounds'));
+        if(r){const text=lvTextOf(n);fpObjs.push({n,r,text});}}
+      for(const k of n.kids)walk(k);})(fpRoot);
+    if(fpObjs.length){
+      const bdTop=nodes.length?Math.max(...nodes.map(n=>n.y+n.h)):0;
+      fpObjs.forEach((o,i)=>{
+        const w=Math.max(40,o.r[2]-o.r[0])*1.4,h=Math.max(24,o.r[3]-o.r[1])*1.4;
+        const kname='lvfp_'+(o.n.cls||'x')+'_'+i+'_'+seq;
+        KINDS[kname]={cat:'fn',ins:[],outs:[],glyph:'⬒',label:'控件',lvimp:true};
+        nodes.push({id:mkId(),kind:kname,label:(o.text||o.n.cls.replace(/^SL__/,'')).slice(0,40),
+          x:o.r[0]*1.4,y:bdTop+90+o.r[1]*1.4,w,h,props:{}});fpCount++;});}}
+  /* 汇总注记 */
+  const lines=['LabVIEW '+(res.version||'?')+' · '+(res.name||'')];
+  const bdN=nodes.length-fpCount;
+  lines.push('框图对象:'+bdN+' · 连线:'+wires.length+' · 前面板控件:'+fpCount);
+  if(res.strs&&res.strs.subvi&&res.strs.subvi.length)lines.push('子VI 引用:'+res.strs.subvi.slice(0,8).join(' , '));
+  if(nodes.length){
+    const n={id:mkId(),kind:'note',label:'VI 元数据',x:40,y:-160,w:380,h:120,
+      props:{text:lines.join('\n')}};nodes.push(n);}
+  if(!nodes.length)return null;
+  /* 归一化坐标:最小值平移到 (40,40) */
+  let mx=1e9,my=1e9;
+  for(const n of nodes){if(n.kind!=='note'||n.props.text.indexOf('LabVIEW')!==0){mx=Math.min(mx,n.x);my=Math.min(my,n.y);}}
+  if(mx<1e9)for(const n of nodes){n.x+=40-mx;n.y+=40-my;}
+  return {nodes,wires,seq,bd:bdN,fp:fpCount};}
+
+/* ---- JSON 工程往返:为导入节点重建端子槽位 ---- */
+function lvFixKinds(){
+  for(const n of state.nodes){
+    if(!KINDS[n.kind]&&/^lv/.test(n.kind))
+      KINDS[n.kind]={cat:'fn',ins:[],outs:[],glyph:'▣',label:'导入对象',lvimp:true};}
+  for(const w of state.wires){
+    const a=nodeById(w.from),b=nodeById(w.to);if(!a||!b)continue;
+    const ka=KINDS[a.kind],kb=KINDS[b.kind];
+    if(ka&&ka.lvimp)while(ka.outs.length<=w.fromTerm)ka.outs.push(['t'+ka.outs.length,'any']);
+    if(kb&&kb.lvimp)while(kb.ins.length<=w.toTerm)kb.ins.push(['t'+kb.ins.length,'any']);}}
+
+/* ---- 导入确认弹窗 ---- */
+function showViGraphImport(res,built){
+  const fsize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';
+  const body=`
+   <div class="kv"><span>文件</span><b>${esc(res.name)}</b></div>
+   <div class="kv"><span>LabVIEW 版本</span><b>${esc(res.version||'?')}</b></div>
+   <div class="kv"><span>框图对象</span><b>${built.bd}</b></div>
+   <div class="kv"><span>连线</span><b>${built.wires.length}</b></div>
+   <div class="kv"><span>前面板控件</span><b>${built.fp}</b></div>
+   <p style="color:var(--ink-2);margin-top:8px">已从 .vi 二进制解析出框图对象树(BDHb 堆)。
+   节点坐标/端子取自原始布局,连线按端子位置正交布线;文本为 mac-roman 解码。
+   若显示不全,可改用「仅查看元数据」核对提取结果。</p>`;
+  showModal({title:'VI 导入 · 器件图',bodyHTML:body,buttons:[
+    {label:'仅查看元数据',fn(){showViImport(res);}},
+    {label:'导入为器件图',primary:true,fn(){
+      snapshot();
+      state.name=(res.name||'VI导入').replace(/\.vi$/i,'');
+      state.meta={source:'vi:'+res.name,labview:res.version};
+      $('#projName').value=state.name;$('#srcChip').textContent=state.meta.source;
+      state.nodes=built.nodes;state.wires=built.wires;state.seq=built.seq;
+      undoStack.length=0;redoStack.length=0;updateUndoBtns();
+      render();renderPanel();fitView();
+      toast(`已导入器件图:${built.bd} 对象 · ${built.wires.length} 连线`+(built.fp?` · ${built.fp} 控件`:''));}}]});}
+
+/* ================= 导入 / 导出 ================= */
+const fileInput=$('#fileInput');
+function openFile(file){
+  const fr=new FileReader();
+  fr.onload=()=>{const buf=fr.result;
+    const u8=new Uint8Array(buf);
+    if(u8[0]===0x52&&u8[1]===0x53&&u8[2]===0x52&&u8[3]===0x43){
+      const res=parseVi(buf,file.name);
+      let built=null;
+      try{built=lvBuildFromVi(res);}catch(e){console.warn('VI heap import failed:',e);}
+      if(built&&built.nodes.length)showViGraphImport(res,built);
+      else showViImport(res);
+      return;}
+    try{const o=JSON.parse(new TextDecoder().decode(buf));
+      if(o.format!=='tong-vi-doc')throw new Error('缺少 format: "tong-vi-doc" 标识');
+      (o.nodes||[]).forEach(n=>{if(!KINDS[n.kind]&&/^lv/.test(n.kind))
+        KINDS[n.kind]={cat:'fn',ins:[],outs:[],glyph:'▣',label:'导入对象',lvimp:true};});
+      let dropped=0;
+      o.nodes=(o.nodes||[]).filter(n=>{if(KINDS[n.kind]){delete n._val;delete n._flash;return true;}dropped++;return false;});
+      o.wires=(o.wires||[]).filter(w=>o.nodes.some(n=>n.id===w.from)&&o.nodes.some(n=>n.id===w.to));
+      snapshot();applyDoc(JSON.stringify(o));lvFixKinds();
+      $('#projName').value=state.name;$('#srcChip').textContent=state.meta.source||'json';
+      undoStack.length=0;redoStack.length=0;updateUndoBtns();
+      render();renderPanel();fitView();setDirty(false);
+      toast(`已载入工程「${state.name}」`+(dropped?`(忽略 ${dropped} 个未知节点)`:''));}
+    catch(err){toast('无法解析:不是 RSRC(VI)也不是本工具的 JSON 工程 — '+err.message);}};
+  fr.readAsArrayBuffer(file);}
+fileInput.addEventListener('change',()=>{if(fileInput.files[0])openFile(fileInput.files[0]);fileInput.value='';});
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files[0])openFile(e.dataTransfer.files[0]);});
+
+function docJson(){return {format:'tong-vi-doc',version:1,name:state.name,meta:state.meta,
+  nodes:state.nodes.map(n=>({id:n.id,kind:n.kind,label:n.label,x:n.x,y:n.y,w:n.w,h:n.h,props:n.props})),
+  wires:state.wires.map(w=>({id:w.id,from:w.from,fromTerm:w.fromTerm,to:w.to,toTerm:w.toTerm})),
+  seq:state.seq};}
+function saveJson(){const text=JSON.stringify(docJson(),null,2),name=safeName(state.name)+'.vidoc.json';
+  if(isHosted()){window.chrome.webview.postMessage({type:'save',name,content:text});
+    toast('已提交保存请求到本地应用');return;}
+  download(new Blob([text],{type:'application/json'}),name);
+  setDirty(false);toast('已导出工程 JSON(可再次导入继续编辑)');}
+
+/* 宿主(WebView2)回传:打开工程、通知保存结果 */
+function openText(name,text){
+  try{const o=JSON.parse(text);
+    if(o.format!=='tong-vi-doc')throw new Error('缺少 format: "tong-vi-doc" 标识');
+    (o.nodes||[]).forEach(n=>{if(!KINDS[n.kind]&&/^lv/.test(n.kind))
+      KINDS[n.kind]={cat:'fn',ins:[],outs:[],glyph:'▣',label:'导入对象',lvimp:true};});
+    let dropped=0;
+    o.nodes=(o.nodes||[]).filter(n=>{if(KINDS[n.kind]){delete n._val;delete n._flash;return true;}dropped++;return false;});
+    o.wires=(o.wires||[]).filter(w=>o.nodes.some(n=>n.id===w.from)&&o.nodes.some(n=>n.id===w.to));
+    snapshot();applyDoc(JSON.stringify(o));lvFixKinds();
+    $('#projName').value=state.name;$('#srcChip').textContent=state.meta.source||'json';
+    undoStack.length=0;redoStack.length=0;updateUndoBtns();
+    render();renderPanel();fitView();setDirty(false);
+    toast(`已载入工程「${state.name}」`+(dropped?`(忽略 ${dropped} 个未知节点)`:''));}
+  catch(err){toast('无法解析工程 — '+err.message);}}
+window.addEventListener('message',e=>{
+  const d=e.data;if(!d||typeof d!=='object')return;
+  if(d.type==='open')openText(d.name,d.content);
+  else if(d.type==='saved'){setDirty(false);toast('已保存到: '+d.path);}
+  else if(d.type==='saveError')toast('保存失败: '+d.message);});
+
+function buildExportSvg(){
+  if(!state.nodes.length)throw new Error('画布为空');
+  let x1=1e9,y1=1e9,x2=-1e9,y2=-1e9;
+  for(const n of state.nodes){x1=Math.min(x1,n.x);y1=Math.min(y1,n.y);x2=Math.max(x2,n.x+n.w);y2=Math.max(y2,n.y+n.h+20);}
+  const M=70,W=Math.max(Math.ceil(x2-x1)+M*2,640),H=Math.max(Math.ceil(y2-y1)+M*2+70,480);
+  const s=document.createElementNS(SVGNS,'svg');
+  s.setAttribute('xmlns',SVGNS);s.setAttribute('width',W);s.setAttribute('height',H);s.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  const defs=S('defs',{},s);
+  const pat=S('pattern',{id:'xgrid',width:16,height:16,patternUnits:'userSpaceOnUse'},defs);
+  S('circle',{cx:8,cy:8,r:.9,fill:'#a5a29c'},pat);
+  const fl=S('filter',{id:'xshadow',x:'-20%',y:'-20%',width:'140%',height:'160%'},defs);
+  const fe=document.createElementNS(SVGNS,'feDropShadow');
+  [['dx',0],['dy',1.5],['stdDeviation',1.3],['flood-color','#3a3833'],['flood-opacity',.22]].forEach(([k,v])=>fe.setAttribute(k,v));
+  fl.appendChild(fe);
+  S('rect',{width:W,height:H,fill:'#c9c6c0'},s);
+  S('rect',{width:W,height:H,fill:'url(#xgrid)'},s);
+  const tr=S('g',{transform:`translate(${-x1+M},${-y1+M})`},s);
+  const gU=S('g',{},tr),gW=S('g',{},tr),gN=S('g',{},tr);
+  for(const n of state.nodes)if(KINDS[n.kind].cat==='frame')drawNode(n,gU,{export:true});
+  for(const w of state.wires)drawWire(w,gW,{export:true});
+  for(const n of state.nodes)if(KINDS[n.kind].cat!=='frame')drawNode(n,gN,{export:true});
+  /* 图签 */
+  const bx=W-330,by=H-104;
+  const tb=S('g',{},s);
+  S('rect',{x:bx,y:by,width:300,height:74,fill:'#cdcac4',stroke:'#494640','stroke-width':1.2},tb);
+  S('line',{x1:bx,y1:by+28,x2:bx+300,y2:by+28,stroke:'#8f8c86'},tb);
+  S('line',{x1:bx,y1:by+52,x2:bx+300,y2:by+52,stroke:'#8f8c86'},tb);
+  S('line',{x1:bx+190,y1:by+28,x2:bx+190,y2:by+74,stroke:'#8f8c86'},tb);
+  let t=S('text',{x:bx+12,y:by+20,'font-family':FONT_SERIF,'font-size':14,fill:'#292722'},tb);t.textContent=state.name;
+  t=S('text',{x:bx+12,y:by+46,'font-family':FONT_UI,'font-size':11,fill:'#57544d'},tb);t.textContent='程序框图 BLOCK DIAGRAM';
+  t=S('text',{x:bx+12,y:by+67,'font-family':'ui-monospace,Consolas,monospace','font-size':10.5,fill:'#57544d'},tb);
+  t.textContent=`比例 ${Math.round(view.k*100)}% · ${new Date().toISOString().slice(0,10)}`;
+  t=S('text',{x:bx+202,y:by+46,'font-family':FONT_UI,'font-size':11,fill:'#57544d'},tb);t.textContent='砼 VI 编辑器';
+  t=S('text',{x:bx+202,y:by+67,'font-family':FONT_UI,'font-size':10.5,fill:'#7c786f'},tb);t.textContent='fair-faced output';
+  return s;}
+
+function exportSvg(){try{const s=buildExportSvg();
+  const str='<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(s);
+  download(new Blob([str],{type:'image/svg+xml;charset=utf-8'}),safeName(state.name)+'-框图.svg');
+  toast('已导出 SVG(含图签)');}catch(e){toast(e.message);}}
+function exportPng(){try{const s=buildExportSvg();
+  const str=new XMLSerializer().serializeToString(s);
+  const url=URL.createObjectURL(new Blob([str],{type:'image/svg+xml;charset=utf-8'}));
+  const img=new Image();
+  img.onload=()=>{const c=document.createElement('canvas');c.width=s.width.baseVal.value*2;c.height=s.height.baseVal.value*2;
+    const ctx=c.getContext('2d');ctx.fillStyle='#c9c6c0';ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+    c.toBlob(b=>{download(b,safeName(state.name)+'-框图.png');toast('已导出 PNG');});};
+  img.onerror=()=>toast('PNG 渲染失败');
+  img.src=url;}catch(e){toast(e.message);}}
+
+/* ================= 弹层 ================= */
+const modalWrap=$('#modalWrap');
+function closeModal(){modalWrap.style.display='none';}
+function showModal({title,bodyHTML,buttons,onOpen}){
+  $('#mTitle').textContent=title;$('#mBody').innerHTML=bodyHTML;
+  const foot=$('#mFoot');foot.innerHTML='';
+  for(const b of buttons||[]){const el=document.createElement('button');
+    el.className='btn'+(b.primary?' primary':'');el.textContent=b.label;
+    el.addEventListener('click',()=>{closeModal();b.fn&&b.fn();});foot.appendChild(el);}
+  modalWrap.style.display='grid';
+  if(onOpen)onOpen($('#mBody'));}
+modalWrap.addEventListener('click',e=>{if(e.target===modalWrap)closeModal();});
+
+/* ================= 顶栏动作 ================= */
+$('#btnNew').addEventListener('click',()=>{
+  if(!state.nodes.length){newDoc();return;}
+  showModal({title:'新建工程',bodyHTML:'<p>新建将清空当前画布(之后仍可用 Ctrl+Z 撤销恢复)。</p>',
+    buttons:[{label:'取消'},{label:'新建',primary:true,fn:newDoc}]});});
+function newDoc(){snapshot();state={name:'未命名工程',meta:{source:'new',labview:null},nodes:[],wires:[],seq:1};
+  $('#projName').value=state.name;$('#srcChip').textContent='new';
+  selection.nodes.clear();selection.wires.clear();selDirty=true;render();renderPanel();fitView();}
+$('#btnOpen').addEventListener('click',()=>{
+  if(isHosted())window.chrome.webview.postMessage({type:'openDialog'});
+  else fileInput.click();});
+$('#btnSave').addEventListener('click',saveJson);
+$('#btnSvg').addEventListener('click',exportSvg);
+$('#btnPng').addEventListener('click',exportPng);
+$('#btnUndo').addEventListener('click',undo);
+$('#btnRedo').addEventListener('click',redo);
+$('#btnRun').addEventListener('click',runProgram);
+$('#statusErr').addEventListener('click',()=>showErrList(lastIssues.errs.concat(lastIssues.warns)));
+$('#btnDemo').addEventListener('click',()=>{loadDemo();toast('已载入演示工程(可 Ctrl+Z 撤销)');});
+$('#btnHelp').addEventListener('click',showHelp);
+$('#projName').addEventListener('change',()=>{state.name=$('#projName').value||'未命名工程';autosave();});
+
+function showHelp(){showModal({title:'说明',bodyHTML:`
+  <p><b>这是什么</b> —— 浏览器内的 LabVIEW 风格数据流编辑器(教学/草图用途,非 NI 官方工具):
+  左侧调板放置控件、常数、函数与结构框,拖动彩色端子连线,<b>▶ 运行</b>做数据流求值并把结果写进指示器与前面板。</p>
+  <p style="margin-top:8px"><b>VI 二进制的边界</b> —— .vi 是 NI 专有压缩二进制格式。
+  本工具导入 .vi 时按社区逆向成果(pylabview)解析 RSRC 容器、解压 zlib 区块,提取框图/前面板里的<b>文本</b>
+  (标签、常量、子VI 引用)供查看;<b>对象树(节点/连线)未完整解码,也不能写回 .vi</b>。
+  可编辑工程请用「保存工程」导出的 <b>.vidoc.json</b>(完整可再编辑),另可导出带图签的 SVG / PNG。</p>
+  <p style="margin-top:8px"><b>操作</b> —— 调板点击/拖放添加;端子拖到对侧端子连线(从已接输入拖动=改接);
+  断线=虚线;空格+拖动平移,滚轮缩放;Delete 删除,Ctrl+Z/Y/D/S/O;双击真假常数取反;结构框选中后拖右下角拉伸。</p>
+  <p style="margin-top:8px"><b>运行语义</b> —— 严格类型检查;For/While 框按<b>几何包含</b>迭代内部节点
+  (随机数每轮重算);While 的「停」端子为真时停止,上限 10000 次。</p>`,
+  buttons:[{label:'知道了',primary:true}]});}
+
+/* ================= 演示工程 ================= */
+function loadDemo(){
+  snapshot();
+  const mk=(id,kind,label,x,y,extra)=>Object.assign({id,kind,label,x,y,w:defSize(kind)[0],h:defSize(kind)[1],props:{}},extra);
+  const nodes=[
+    mk('d1','numCtl','温度',60,140,{props:{value:72}}),
+    mk('d2','numConst','阈值',240,56,{props:{value:80},w:68,h:44}),
+    mk('d3','gt','大于',400,100),
+    mk('d4','boolInd','过热报警',560,97),
+    mk('d5','numConst','倍率',240,330,{props:{value:2},w:68,h:44}),
+    mk('d6','mul','乘',400,300),
+    mk('d7','numInd','温度×2',560,293),
+    mk('d8','numConst','次数',640,20,{props:{value:5},w:68,h:44}),
+    mk('d9','forFrame','For 循环',760,80,{w:250,h:180}),
+    mk('d10','rand','随机数',800,150),
+    mk('d11','numInd','随机样本',900,143),
+    mk('d12','note','说明',60,430,{w:330,h:132,props:{text:
+      '演示工程 —— 温度超过阈值 80 时点亮「过热报警」;\n右侧显示温度×2;For 循环取 5 次随机数,\n指示器显示最后一次。\n操作:点击 ▶ 运行;双击真假常数取反;\n数值在右侧检查器或前面板修改。'}}),
+  ];
+  const wires=[
+    {id:'e1',from:'d1',fromTerm:0,to:'d3',toTerm:0},
+    {id:'e2',from:'d2',fromTerm:0,to:'d3',toTerm:1},
+    {id:'e3',from:'d3',fromTerm:0,to:'d4',toTerm:0},
+    {id:'e4',from:'d1',fromTerm:0,to:'d6',toTerm:0},
+    {id:'e5',from:'d5',fromTerm:0,to:'d6',toTerm:1},
+    {id:'e6',from:'d6',fromTerm:0,to:'d7',toTerm:0},
+    {id:'e7',from:'d8',fromTerm:0,to:'d9',toTerm:0},
+    {id:'e8',from:'d10',fromTerm:0,to:'d11',toTerm:0},
+  ];
+  state={name:'温度报警示例',meta:{source:'demo',labview:null},nodes,wires,seq:100};
+  $('#projName').value=state.name;$('#srcChip').textContent='demo';
+  selection.nodes.clear();selection.wires.clear();selDirty=true;
+  render();renderPanel();fitView();}
+
+/* 宿主窗口关闭前:有未保存改动则请求原生确认(WebView2 会收到宿主回执) */
+window.addEventListener('beforeunload',e=>{
+  if(docDirty){e.preventDefault();e.returnValue='';
+    if(isHosted())window.chrome.webview.postMessage({type:'dirty',value:true});}});
+
+/* ================= 启动 ================= */
+buildPalette();
+updateUndoBtns();
+/* 通知宿主页面已就绪(可随附命令行打开的文件路径) */
+if(isHosted())window.chrome.webview.postMessage({type:'ready'});
+let restored=false;
+try{const raw=localStorage.getItem('tong_vi_last');
+  if(raw){const o=JSON.parse(raw);
+    if(o.doc&&JSON.parse(o.doc).nodes.length){applyDoc(o.doc);
+      $('#projName').value=state.name;$('#srcChip').textContent=state.meta.source||'new';restored=true;}}}catch(e){}
+render();
+if(restored){toast('已恢复上次编辑(新建或 Ctrl+Z 可回退)');fitView();}
+else showModal({title:'砼 · VI 编辑器',bodyHTML:`
+  <p>清水混凝土质感的 LabVIEW 风格数据流编辑器 —— 单文件、纯本地、无依赖。</p>
+  <p style="margin-top:8px">可<b>查看</b>(.vi 元数据解析、框图、前面板)、<b>编辑</b>(节点/连线/结构框/运行求值)、
+  <b>导入导出</b>(.vi 只读元数据、.vidoc.json 工程、SVG/PNG 图纸)。</p>
+  <p style="margin-top:8px;color:var(--ink-2)">提示:导入 .vi 可深挖 —— 解压区块、提取框图/前面板里的标签、常量与子VI 引用(只读);编辑内容以 JSON 工程保存,不写回 .vi。</p>`,
+  buttons:[{label:'空白开始'},{label:'使用说明',fn:showHelp},{label:'载入示例工程',primary:true,fn:loadDemo}]});
+</script>
+</body>
+</html>
